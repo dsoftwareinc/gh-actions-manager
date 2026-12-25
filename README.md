@@ -300,6 +300,25 @@ gh actions-manager --repo OWNER/REPO list-workflows
 .github/workflows/test.yml - Test
 ```
 
+With `--json`, prints the workflows as a JSON array of objects with `path` and `name`:
+
+```shell
+gh actions-manager list-workflows --json
+```
+
+```json
+[{"path":".github/workflows/publish.yml","name":"Publish"},{"path":".github/workflows/test.yml","name":"Test"}]
+```
+
+```text
+Usage:
+  gh actions-manager list-workflows [flags]
+
+Flags:
+  -h, --help[=true|false]   help for list-workflows
+      --json[=true|false]   Print workflows as JSON
+```
+
 ### `list-actions`
 
 Lists every action and reusable workflow referenced in a workflow file, given by its path or its file name in `.github/workflows`.
@@ -313,6 +332,26 @@ gh actions-manager --repo OWNER/REPO list-actions .github/workflows/test.yml
 actions/checkout@v3
 actions/setup-python@v4
 release-drafter/release-drafter@v5
+```
+
+With `--json`, prints the actions as a JSON array of objects with `name`, `version`, and `workflow` (the workflow's path).
+An action with no `@version`, such as a local action or a Docker image, has an empty `version`:
+
+```shell
+gh actions-manager list-actions test.yml --json
+```
+
+```json
+[{"name":"actions/checkout","version":"v3","workflow":".github/workflows/test.yml"},{"name":"actions/setup-python","version":"v4","workflow":".github/workflows/test.yml"}]
+```
+
+```text
+Usage:
+  gh actions-manager list-actions WORKFLOW [flags]
+
+Flags:
+  -h, --help[=true|false]   help for list-actions
+      --json[=true|false]   Print actions as JSON
 ```
 
 ## Global options

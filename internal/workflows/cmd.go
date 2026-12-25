@@ -4,8 +4,10 @@ package workflows
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"strings"
 
@@ -20,6 +22,17 @@ type updateOptions struct {
 	update    bool
 	check     bool
 	commitMsg string
+}
+
+type workflowJSON struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+}
+
+type actionJSON struct {
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Workflow string `json:"workflow"`
 }
 
 func addUpdateFlags(cmd *cobra.Command, opts *updateOptions) {
@@ -42,6 +55,7 @@ func NewCmds(a *cmdutil.App) []*cobra.Command {
 	}
 	addUpdateFlags(updateCmd, &updateOpts)
 
+	var listActionsJSON, listWorkflowsJSON bool
 	listActionsCmd := &cobra.Command{
 		Use:   "list-actions WORKFLOW",
 		Short: "List actions in a workflow",
@@ -49,15 +63,17 @@ func NewCmds(a *cmdutil.App) []*cobra.Command {
 
 WORKFLOW is a path to the workflow file, or its file name in .github/workflows.`,
 		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error { return runListActions(a, args[0]) },
+		RunE: func(_ *cobra.Command, args []string) error { return runListActions(a, args[0], listActionsJSON) },
 	}
+	listActionsCmd.Flags().BoolVar(&listActionsJSON, "json", false, "Print actions as JSON")
 
 	listWorkflowsCmd := &cobra.Command{
 		Use:   "list-workflows",
 		Short: "List workflows in repository",
 		Args:  cobra.NoArgs,
-		RunE:  func(*cobra.Command, []string) error { return runListWorkflows(a) },
+		RunE:  func(*cobra.Command, []string) error { return runListWorkflows(a, listWorkflowsJSON) },
 	}
+	listWorkflowsCmd.Flags().BoolVar(&listWorkflowsJSON, "json", false, "Print workflows as JSON")
 	return []*cobra.Command{updateCmd, listActionsCmd, listWorkflowsCmd}
 }
 
@@ -102,7 +118,28 @@ func loadWorkflows(a *cmdutil.App, repo repository) (workflows []workflow, skipp
 	return workflows, skipped, nil
 }
 
-func runListWorkflows(a *cmdutil.App) error {
+// writeJSON writes v to w as one line of JSON. Control characters U+007F to U+009F are escaped as
+// \u00XX because encoding/json escapes only those below U+0020, and terminals act on some of them.
+func writeJSON(w io.Writer, v any) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	var out strings.Builder
+	for _, r := range buf.String() {
+		if r >= 0x7f && r <= 0x9f {
+			fmt.Fprintf(&out, `\u%04x`, r)
+			continue
+		}
+		out.WriteRune(r)
+	}
+	_, err := io.WriteString(w, out.String())
+	return err
+}
+
+func runListWorkflows(a *cmdutil.App, asJSON bool) error {
 	repo, err := openRepoArg(a)
 	if err != nil {
 		return err
@@ -111,13 +148,20 @@ func runListWorkflows(a *cmdutil.App) error {
 	if err != nil {
 		return err
 	}
+	if asJSON {
+		rows := make([]workflowJSON, 0, len(workflows))
+		for _, wf := range workflows {
+			rows = append(rows, workflowJSON{Path: wf.Path, Name: wf.Name})
+		}
+		return writeJSON(a.Stdout, rows)
+	}
 	for _, wf := range workflows {
 		fmt.Fprintf(a.Stdout, "%s - %s\n", cmdutil.Printable(wf.Path), cmdutil.Printable(wf.Name))
 	}
 	return nil
 }
 
-func runListActions(a *cmdutil.App, arg string) error {
+func runListActions(a *cmdutil.App, arg string, asJSON bool) error {
 	repo, err := openRepoArg(a)
 	if err != nil {
 		return err
@@ -134,6 +178,14 @@ func runListActions(a *cmdutil.App, arg string) error {
 	_, uses, err := parseWorkflow(content)
 	if err != nil {
 		return fmt.Errorf("%s is not a valid workflow: %w", p, err)
+	}
+	if asJSON {
+		rows := make([]actionJSON, 0, len(uses))
+		for _, u := range uses {
+			name, version, _ := strings.Cut(u, "@")
+			rows = append(rows, actionJSON{Name: name, Version: version, Workflow: p})
+		}
+		return writeJSON(a.Stdout, rows)
 	}
 	for _, u := range uses {
 		fmt.Fprintln(a.Stdout, cmdutil.Printable(u))

@@ -44,6 +44,47 @@ func TestListWorkflowsRemote(t *testing.T) {
 	}
 }
 
+func TestListWorkflowsLocalJSON(t *testing.T) {
+	root := newLocalRepo(t)
+	writeFile(t, filepath.Join(root, ".github", "workflows", "no-name.yml"), "on: [push]\njobs: {}\n")
+	writeFile(t, filepath.Join(root, ".github", "workflows", "broken.yml"), "jobs: [")
+	res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-workflows", "--json")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	want := `[{"path":".github/workflows/ci.yml","name":"CI"},` +
+		`{"path":".github/workflows/no-name.yml","name":".github/workflows/no-name.yml"}]` + "\n"
+	if res.stdout != want {
+		t.Errorf("stdout = %q, want %q", res.stdout, want)
+	}
+	if res.apiCreated || strings.Contains(res.stderr, "token not provided") {
+		t.Error("local list-workflows --json should not need the API")
+	}
+}
+
+func TestListWorkflowsRemoteJSON(t *testing.T) {
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
+	t.Chdir(t.TempDir())
+	res := runCmd(t, api, "token", "--repo", "owner/repo", "list-workflows", "--json")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if want := `[{"path":".github/workflows/ci.yml","name":"CI"}]` + "\n"; res.stdout != want {
+		t.Errorf("stdout = %q, want %q", res.stdout, want)
+	}
+}
+
+func TestListWorkflowsJSONEmpty(t *testing.T) {
+	res := runCmd(t, githubtest.NewFake(), "", "--repo", t.TempDir(), "list-workflows", "--json")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if res.stdout != "[]\n" {
+		t.Errorf("stdout = %q, want %q", res.stdout, "[]\n")
+	}
+}
+
 func TestListActions(t *testing.T) {
 	root := newLocalRepo(t)
 	for _, arg := range []string{"ci.yml", ".github/workflows/ci.yml", ciPath(root)} {
@@ -65,6 +106,17 @@ func TestListActionsMissingWorkflow(t *testing.T) {
 	}
 }
 
+func TestListActionsMissingWorkflowJSON(t *testing.T) {
+	root := newLocalRepo(t)
+	res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-actions", "missing.yml", "--json")
+	if res.err == nil || !strings.Contains(res.err.Error(), "possible values: .github/workflows/ci.yml") {
+		t.Errorf("got error %v", res.err)
+	}
+	if res.stdout != "" {
+		t.Errorf("stdout = %q, want nothing", res.stdout)
+	}
+}
+
 func TestListActionsRemote(t *testing.T) {
 	api := githubtest.NewFake()
 	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
@@ -74,6 +126,60 @@ func TestListActionsRemote(t *testing.T) {
 		t.Fatal(res.err)
 	}
 	if want := "actions/checkout@v3.5.0\nactions/setup-python@v4.0.0\n"; res.stdout != want {
+		t.Errorf("stdout = %q, want %q", res.stdout, want)
+	}
+}
+
+func TestListActionsJSON(t *testing.T) {
+	root := newLocalRepo(t)
+	res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-actions", "ci.yml", "--json")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	want := `[{"name":"actions/checkout","version":"v3.5.0","workflow":".github/workflows/ci.yml"},` +
+		`{"name":"actions/setup-python","version":"v4.0.0","workflow":".github/workflows/ci.yml"}]` + "\n"
+	if res.stdout != want {
+		t.Errorf("stdout = %q, want %q", res.stdout, want)
+	}
+}
+
+func TestListActionsJSONRemote(t *testing.T) {
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
+	t.Chdir(t.TempDir())
+	res := runCmd(t, api, "token", "--repo", "owner/repo", "list-actions", "ci.yml", "--json")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	want := `[{"name":"actions/checkout","version":"v3.5.0","workflow":".github/workflows/ci.yml"},` +
+		`{"name":"actions/setup-python","version":"v4.0.0","workflow":".github/workflows/ci.yml"}]` + "\n"
+	if res.stdout != want {
+		t.Errorf("stdout = %q, want %q", res.stdout, want)
+	}
+}
+
+func TestListActionsJSONSplitsNameAndVersion(t *testing.T) {
+	root := newLocalRepo(t)
+	writeFile(t, ciPath(root), `name: CI
+jobs:
+  call:
+    uses: owner/repo/.github/workflows/build.yml@v1
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup
+      - uses: docker://alpine:3.20
+      - uses: actions/checkout@v3.5.0
+`)
+	res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-actions", "ci.yml", "--json")
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	want := `[{"name":"owner/repo/.github/workflows/build.yml","version":"v1","workflow":".github/workflows/ci.yml"},` +
+		`{"name":"./.github/actions/setup","version":"","workflow":".github/workflows/ci.yml"},` +
+		`{"name":"docker://alpine:3.20","version":"","workflow":".github/workflows/ci.yml"},` +
+		`{"name":"actions/checkout","version":"v3.5.0","workflow":".github/workflows/ci.yml"}]` + "\n"
+	if res.stdout != want {
 		t.Errorf("stdout = %q, want %q", res.stdout, want)
 	}
 }
@@ -240,6 +346,31 @@ func TestOutputDropsEscapeSequences(t *testing.T) {
 		}
 		if strings.ContainsAny(res.stdout+res.stderr, "\x1b\a\r") {
 			t.Errorf("%v: stdout = %q, stderr = %q", args, res.stdout, res.stderr)
+		}
+	}
+}
+
+func TestJSONEscapesC1Controls(t *testing.T) {
+	root := newLocalRepo(t)
+	writeFile(t, ciPath(root), "name: \"\\x7f\\x9b31mfake\"\n"+
+		"jobs:\n  build:\n    steps:\n      - uses: \"actions/\\x9bcheckout@v3.5.0\"\n")
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"list-workflows", "--json"},
+			`[{"path":".github/workflows/ci.yml","name":"\u007f\u009b31mfake"}]` + "\n"},
+		{[]string{"list-actions", "ci.yml", "--json"},
+			`[{"name":"actions/\u009bcheckout","version":"v3.5.0","workflow":".github/workflows/ci.yml"}]` + "\n"},
+	}
+	for _, tt := range tests {
+		args := append([]string{"--repo", root}, tt.args...)
+		res := runCmd(t, githubtest.NewFake(), "", args...)
+		if res.err != nil {
+			t.Fatalf("%v: %v", tt.args, res.err)
+		}
+		if res.stdout != tt.want {
+			t.Errorf("%v: stdout = %q, want %q", tt.args, res.stdout, tt.want)
 		}
 	}
 }
