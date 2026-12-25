@@ -253,7 +253,8 @@ order. `enter` shows the one selected, `esc` goes back to the whole list.
 Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local workflow files are
 rewritten in place, and remote repositories get one commit per updated workflow.
 
-Use `--check` in CI to exit with status 1 when an update is available. This mode only reports changes.
+Use `--check` in CI to exit with status 1 when an update is available. This mode only reports changes. It also fails when
+a workflow can't be read or parsed, or when there are no workflows to check.
 
 ```shell
 # Check for updates in the current repository

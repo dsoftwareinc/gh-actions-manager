@@ -25,7 +25,8 @@ type updateOptions struct {
 func addUpdateFlags(cmd *cobra.Command, opts *updateOptions) {
 	cmd.Flags().BoolVarP(&opts.update, "update", "u", false,
 		"Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)")
-	cmd.Flags().BoolVar(&opts.check, "check", false, "Exit with status 1 if any updates are available, without writing changes")
+	cmd.Flags().BoolVar(&opts.check, "check", false,
+		"Exit with status 1 if any updates are available, without writing changes")
 	cmd.MarkFlagsMutuallyExclusive("check", "update")
 	cmd.Flags().StringVar(&opts.commitMsg, "commit-msg", defaultCommitMsg, "Commit message, only used for remote repos")
 }
@@ -70,25 +71,27 @@ func openRepoArg(a *cmdutil.App) (repository, error) {
 	return repo, nil
 }
 
-// loadWorkflows reads and parses all workflows of a repository, skipping those that can't be read or parsed.
-func loadWorkflows(a *cmdutil.App, repo repository) ([]workflow, error) {
+// loadWorkflows reads and parses all workflows of a repository, skipping those that can't be read or parsed. It also
+// returns how many it skipped.
+func loadWorkflows(a *cmdutil.App, repo repository) (workflows []workflow, skipped int, err error) {
 	paths, err := repo.WorkflowPaths()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var workflows []workflow
 	for _, p := range paths {
 		content, err := repo.ReadWorkflow(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			a.Log.Warnf("Workflow %s not found in %s", p, repo)
+			skipped++
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		name, uses, err := parseWorkflow(content)
 		if err != nil {
 			a.Log.Warnf("Skipping %s, it is not a valid workflow: %v", p, err)
+			skipped++
 			continue
 		}
 		if name == "" {
@@ -96,7 +99,7 @@ func loadWorkflows(a *cmdutil.App, repo repository) ([]workflow, error) {
 		}
 		workflows = append(workflows, workflow{Path: p, Name: name, Uses: uses, Content: content})
 	}
-	return workflows, nil
+	return workflows, skipped, nil
 }
 
 func runListWorkflows(a *cmdutil.App) error {
@@ -104,7 +107,7 @@ func runListWorkflows(a *cmdutil.App) error {
 	if err != nil {
 		return err
 	}
-	workflows, err := loadWorkflows(a, repo)
+	workflows, _, err := loadWorkflows(a, repo)
 	if err != nil {
 		return err
 	}
@@ -143,11 +146,17 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 	if err != nil {
 		return err
 	}
-	workflows, err := loadWorkflows(a, repo)
+	workflows, skipped, err := loadWorkflows(a, repo)
 	if err != nil {
 		return err
 	}
 	if len(workflows) == 0 {
+		if opts.check {
+			if skipped > 0 {
+				return skippedError(skipped)
+			}
+			return fmt.Errorf("no workflows found in %s", repo)
+		}
 		fmt.Fprintf(a.Stderr, "No workflows found in %s\n", repo)
 		return nil
 	}
@@ -200,6 +209,9 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 	if opts.check && hasUpdates {
 		return errors.New("action updates are available")
 	}
+	if opts.check && skipped > 0 {
+		return skippedError(skipped)
+	}
 	if !opts.update {
 		return nil
 	}
@@ -224,6 +236,14 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 		fmt.Fprintln(a.Stdout, "All actions are up to date, nothing to update")
 	}
 	return nil
+}
+
+// skippedError is the error of --check when it finds no update, but had to skip workflows.
+func skippedError(skipped int) error {
+	if skipped == 1 {
+		return errors.New("1 workflow could not be checked")
+	}
+	return fmt.Errorf("%d workflows could not be checked", skipped)
 }
 
 func printVersions(a *cmdutil.App, workflows []workflow, versions map[string][]actionVersion) {

@@ -132,6 +132,32 @@ func TestUpdateActionsCheck(t *testing.T) {
 	}
 }
 
+func TestUpdateActionsCheckFailsWhenItCantCheckEverything(t *testing.T) {
+	withBroken := newLocalRepo(t)
+	writeFile(t, filepath.Join(withBroken, ".github", "workflows", "broken.yml"), "jobs: [")
+	onlyBroken := t.TempDir()
+	writeFile(t, filepath.Join(onlyBroken, ".github", "workflows", "broken.yml"), "jobs: [")
+	for _, tt := range []struct {
+		name, root, wantErr string
+	}{
+		{name: "a broken workflow", root: withBroken, wantErr: "1 workflow could not be checked"},
+		{name: "only a broken workflow", root: onlyBroken, wantErr: "1 workflow could not be checked"},
+		{name: "no workflows", root: t.TempDir(), wantErr: "no workflows found"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Every action that can be checked is up to date.
+			res := runCmd(t, releasesAPI("v3.5.0", "v4.0.0"), "token", "--repo", tt.root, "update-actions", "--check")
+			if res.err == nil || !strings.Contains(res.err.Error(), tt.wantErr) {
+				t.Errorf("with --check, got error %v, want %q", res.err, tt.wantErr)
+			}
+			res = runCmd(t, releasesAPI("v3.5.0", "v4.0.0"), "token", "--repo", tt.root, "update-actions")
+			if res.err != nil {
+				t.Errorf("without --check, got error %v", res.err)
+			}
+		})
+	}
+}
+
 func TestUpdateActionsCheckRejectsUpdateFlag(t *testing.T) {
 	api := releasesAPI("v4.0.0", "v4.0.0")
 	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
