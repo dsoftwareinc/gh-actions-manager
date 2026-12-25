@@ -115,11 +115,25 @@ func loadWorkflows(a *cmdutil.App, repo repository) ([]workflow, error) {
 	return workflows, nil
 }
 
-// writeJSON writes v to w as one line of JSON, with the values as they are.
+// writeJSON writes v to w as one line of JSON. Control characters U+007F to U+009F are escaped as
+// \u00XX because encoding/json escapes only those below U+0020, and terminals act on some of them.
 func writeJSON(w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	return enc.Encode(v)
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	var out strings.Builder
+	for _, r := range buf.String() {
+		if r >= 0x7f && r <= 0x9f {
+			fmt.Fprintf(&out, `\u%04x`, r)
+			continue
+		}
+		out.WriteRune(r)
+	}
+	_, err := io.WriteString(w, out.String())
+	return err
 }
 
 func runListWorkflows(a *cmdutil.App, asJSON bool) error {

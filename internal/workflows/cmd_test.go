@@ -324,6 +324,31 @@ func TestOutputDropsEscapeSequences(t *testing.T) {
 	}
 }
 
+func TestJSONEscapesC1Controls(t *testing.T) {
+	root := newLocalRepo(t)
+	writeFile(t, ciPath(root), "name: \"\\x7f\\x9b31mfake\"\n"+
+		"jobs:\n  build:\n    steps:\n      - uses: \"actions/\\x9bcheckout@v3.5.0\"\n")
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"list-workflows", "--json"},
+			`[{"path":".github/workflows/ci.yml","name":"\u007f\u009b31mfake"}]` + "\n"},
+		{[]string{"list-actions", "ci.yml", "--json"},
+			`[{"name":"actions/\u009bcheckout","version":"v3.5.0","workflow":".github/workflows/ci.yml"}]` + "\n"},
+	}
+	for _, tt := range tests {
+		args := append([]string{"--repo", root}, tt.args...)
+		res := runCmd(t, githubtest.NewFake(), "", args...)
+		if res.err != nil {
+			t.Fatalf("%v: %v", tt.args, res.err)
+		}
+		if res.stdout != tt.want {
+			t.Errorf("%v: stdout = %q, want %q", tt.args, res.stdout, tt.want)
+		}
+	}
+}
+
 func TestUpdateActionsUpToDate(t *testing.T) {
 	root := newLocalRepo(t)
 	res := runCmd(t, releasesAPI("v3.5.0", "v4.0.0"), "token", "--repo", root, "update-actions", "--update")

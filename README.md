@@ -314,8 +314,8 @@ Usage:
   gh actions-manager list-workflows [flags]
 
 Flags:
-  -h, --help   help for list-workflows
-      --json   Print workflows as JSON
+  -h, --help[=true|false]   help for list-workflows
+      --json[=true|false]   Print workflows as JSON
 ```
 
 ### `list-actions`
@@ -349,8 +349,8 @@ Usage:
   gh actions-manager list-actions WORKFLOW [flags]
 
 Flags:
-  -h, --help   help for list-actions
-      --json   Print actions as JSON
+  -h, --help[=true|false]   help for list-actions
+      --json[=true|false]   Print actions as JSON
 ```
 
 ## Global options
