@@ -2,6 +2,8 @@
 
 ### 🚀 Features
 
+- `y` in the `runs` view copies the selected run's URL to the clipboard (OSC 52, so it works over SSH too)
+- `update-actions --check` lists available updates and exits with status 1 when it finds one, without writing changes
 - `list-workflows` and `list-actions` take `--json` to print the workflows and the actions as JSON for scripts
 
 ## v2.3.0
