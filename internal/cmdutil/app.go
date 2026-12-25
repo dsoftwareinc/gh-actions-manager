@@ -123,3 +123,16 @@ func FindGitRoot(dir string) string {
 		dir = parent
 	}
 }
+
+func NormalizeRemoteRepoName(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+
+	s = strings.TrimPrefix(s, "https://")
+	s = strings.TrimPrefix(s, "http://")
+	s = strings.TrimPrefix(s, "github.com/")
+
+	if !IsRemoteRepoName(s) {
+		return "", false
+	}
+	return s, true
+}
