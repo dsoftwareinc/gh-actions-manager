@@ -1,3 +1,9 @@
+## Unreleased
+
+### 🚀 Features
+
+- `list-workflows` and `list-actions` take `--json` to print the workflows and the actions as JSON for scripts
+
 ## v2.3.0
 
 ### ⚠️ Breaking Changes
