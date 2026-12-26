@@ -69,6 +69,9 @@ type runsView struct {
 	jobsLoading bool
 	jobsErr     error
 	jobsUpdated time.Time // the run's UpdatedAt when jobs were loaded
+	jobsTotal   int       // the run's jobs, as GitHub counts them, never fewer than those loaded
+	jobsPages   int       // the pages of jobs loaded (see jobpages.go)
+	moreJobs    bool      // the next page of jobs has been asked for
 	jobsCache   map[int64]jobsSnapshot
 	expanded    map[int64]bool // jobs whose steps are listed
 	rows        []jobRow
@@ -116,8 +119,9 @@ type runsView struct {
 }
 
 type jobsSnapshot struct {
-	jobs    []github.Job
-	updated time.Time
+	jobs         []github.Job
+	updated      time.Time
+	total, pages int
 }
 
 // jobRow is a row of the jobs tree: a group of jobs (job names are paths, "build / test"), a job, or a step of
@@ -149,8 +153,11 @@ type (
 	jobsMsg struct {
 		runID   int64
 		updated time.Time
-		jobs    []github.Job
-		err     error
+		// from and to are the pages the jobs are from: from 1, they replace the jobs known.
+		from, to int
+		jobs     []github.Job
+		total    int
+		err      error
 	}
 	logMsg struct {
 		job github.Job
@@ -276,10 +283,11 @@ func printableJobs(jobs []github.Job) []github.Job {
 // loadJobs loads the jobs of a run, and what else shows with them: its artifacts and the deployments it waits for.
 func (v *runsView) loadJobs(run github.WorkflowRun) tea.Cmd {
 	v.jobsLoading = true
-	api, repo := v.api, v.repo
+	api, repo, pages := v.api, v.repo, max(v.jobsPages, 1)
 	return tea.Batch(func() tea.Msg {
-		jobs, err := api.ListJobs(repo, run.ID)
-		return jobsMsg{runID: run.ID, updated: run.UpdatedAt, jobs: printableJobs(jobs), err: err}
+		jobs, last, total, err := fetchJobs(api, repo, run.ID, pages, failed(run.Conclusion))
+		return jobsMsg{runID: run.ID, updated: run.UpdatedAt, from: 1, to: last, jobs: printableJobs(jobs), total: total,
+			err: err}
 	}, v.loadArtifacts(run), v.loadDeployments(run))
 }
 
@@ -429,9 +437,9 @@ func (v *runsView) followRuns() tea.Cmd {
 	if run.ID != v.jobsRunID {
 		return v.runSelectionChanged()
 	}
-	// The selected run is the same: reload its jobs if they may have changed.
+	// The selected run is the same: reload its jobs if they may have changed, once a page that loads has arrived.
 	switch {
-	case v.jobsLoading:
+	case v.jobsLoading, v.moreJobs:
 		return nil
 	case run.Status == "completed" && v.jobsLoaded && run.UpdatedAt.Equal(v.jobsUpdated):
 		return v.loadMissingArtifacts(run)
@@ -440,9 +448,13 @@ func (v *runsView) followRuns() tea.Cmd {
 }
 
 func (v *runsView) jobsLoaded_(msg jobsMsg) tea.Cmd {
+	if msg.from > 1 {
+		return v.moreJobsLoaded(msg)
+	}
+	snapshot := jobsSnapshot{jobs: msg.jobs, updated: msg.updated, total: msg.total, pages: msg.to}
 	if msg.runID != v.jobsRunID {
 		if msg.err == nil {
-			v.jobsCache[msg.runID] = jobsSnapshot{jobs: msg.jobs, updated: msg.updated}
+			v.jobsCache[msg.runID] = snapshot
 		}
 		return nil
 	}
@@ -451,10 +463,11 @@ func (v *runsView) jobsLoaded_(msg jobsMsg) tea.Cmd {
 		v.jobsErr = msg.err
 		return nil
 	}
-	v.jobsCache[msg.runID] = jobsSnapshot{jobs: msg.jobs, updated: msg.updated}
+	v.jobsCache[msg.runID] = snapshot
 	selectedJob, selectedStep := v.selectedJobAndStep()
 	firstLoad := !v.jobsLoaded
 	v.jobs, v.jobsLoaded, v.jobsErr, v.jobsUpdated = msg.jobs, true, nil, msg.updated
+	v.jobsTotal, v.jobsPages = msg.total, msg.to
 	v.buildRows()
 	if firstLoad || !v.selectJob(selectedJob, selectedStep) {
 		v.selectDefaultJob()
@@ -494,30 +507,34 @@ func (v *runsView) runSelectionChanged() tea.Cmd {
 	v.seq[paneRuns]++
 	snapshot, cached := v.jobsCache[run.ID]
 	v.jobsRunID, v.jobs, v.jobsLoaded, v.jobsUpdated, v.jobsErr = run.ID, snapshot.jobs, cached, snapshot.updated, nil
-	v.jobsLoading = false
+	v.jobsTotal, v.jobsPages = snapshot.total, snapshot.pages
+	// A reload asks for the pages known, so no page is asked for meanwhile.
+	upToDate := cached && run.Status == "completed" && snapshot.updated.Equal(run.UpdatedAt)
+	v.jobsLoading, v.moreJobs = !upToDate, false
 	v.jobList, v.artifactList = listCursor{}, listCursor{}
 	v.resize() // the artifacts pane comes and goes with the run
 	v.buildRows()
 	v.selectDefaultJob()
 	cmd := v.jobSelectionChanged()
-	if cached && run.Status == "completed" && snapshot.updated.Equal(run.UpdatedAt) {
+	if upToDate {
 		return tea.Batch(cmd, v.later(paneRuns, func() tea.Cmd { return v.loadMissingArtifacts(run) }))
 	}
-	v.jobsLoading = true
 	return tea.Batch(cmd, v.later(paneRuns, func() tea.Cmd { return v.loadJobs(run) }))
 }
 
 func (v *runsView) clearJobs() {
 	v.seq[paneRuns]++
 	v.jobsRunID, v.jobs, v.jobsLoaded, v.jobsLoading, v.jobsErr = 0, nil, false, false, nil
+	v.jobsTotal, v.jobsPages, v.moreJobs = 0, 0, false
 	v.rows, v.jobList = nil, listCursor{}
 	v.resize()
 	v.jobSelectionChanged()
 }
 
-// jobSelectionChanged shows the log of the selected job, and its definition when the workflow file shows.
+// jobSelectionChanged shows the log of the selected job, and its definition when the workflow file shows. Near the
+// end of the jobs loaded, it loads more.
 func (v *runsView) jobSelectionChanged() tea.Cmd {
-	return tea.Batch(v.showSelectedLog(), v.syncFile())
+	return tea.Batch(v.showSelectedLog(), v.syncFile(), v.loadMoreJobs())
 }
 
 // showSelectedLog shows the log of the selected job, loading it if needed. A job that hasn't completed has
@@ -850,7 +867,7 @@ func (v *runsView) refresh() tea.Cmd {
 	if !v.runsLoading {
 		cmds = append(cmds, v.loadRuns())
 	}
-	if run, ok := v.selectedRun(); ok && !v.jobsLoading {
+	if run, ok := v.selectedRun(); ok && !v.jobsLoading && !v.moreJobs {
 		cmds = append(cmds, v.loadJobs(run))
 	}
 	if v.logErr != nil && v.logJob.Status == "completed" && !v.logLoading {
@@ -1102,7 +1119,14 @@ func (v *runsView) clampRuns() {
 func (v *runsView) clampJobs() {
 	v.jobList.index = min(max(v.jobList.index, 0), max(len(v.rows)-1, 0))
 	visible := max(1, v.innerHeight(paneJobs))
-	v.jobList.offset = clampOffset(v.jobList.offset, v.jobList.index, visible, len(v.rows))
+	shown, n := v.jobList.index, len(v.rows)
+	if v.moreJobs { // the row saying so ends the list, in sight with the last job
+		if shown == n-1 {
+			shown++
+		}
+		n++
+	}
+	v.jobList.offset = clampOffset(v.jobList.offset, shown, visible, n)
 }
 
 // clampOffset returns the first row to show so that index is visible, scrolling as little as possible.

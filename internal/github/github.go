@@ -49,8 +49,9 @@ type API interface {
 	PutFile(repo, path, message string, content []byte, sha string) error
 	// ListRuns returns up to limit of the latest workflow runs, newest first.
 	ListRuns(repo string, filter RunFilter, limit int) ([]WorkflowRun, error)
-	// ListJobs returns the jobs of the latest attempt of a workflow run.
-	ListJobs(repo string, runID int64) ([]Job, error)
+	// ListJobs returns a page of the jobs of the latest attempt of a workflow run, from page 1, and the number of
+	// jobs the attempt has.
+	ListJobs(repo string, runID int64, page int) (jobs []Job, total int, err error)
 	// JobLog returns the plain-text log of a job. It wraps ErrNotFound when GitHub has no log for the job: it has
 	// not completed yet, or its log has expired.
 	JobLog(repo string, jobID int64) (io.ReadCloser, error)
@@ -314,23 +315,16 @@ func (r *restAPI) ListRuns(repo string, filter RunFilter, limit int) ([]Workflow
 	return runs[:min(len(runs), limit)], nil
 }
 
-func (r *restAPI) ListJobs(repo string, runID int64) ([]Job, error) {
-	var jobs []Job
-	for page := 1; page <= maxPages; page++ {
-		var resp struct {
-			TotalCount int   `json:"total_count"`
-			Jobs       []Job `json:"jobs"`
-		}
-		p := fmt.Sprintf("%s/actions/runs/%d/jobs?filter=latest&per_page=%d&page=%d", repoPath(repo), runID, maxPerPage, page)
-		if err := r.client.Do(http.MethodGet, p, nil, &resp); err != nil {
-			return nil, wrapNotFound(err, http.StatusNotFound)
-		}
-		jobs = append(jobs, resp.Jobs...)
-		if len(resp.Jobs) == 0 || len(jobs) >= resp.TotalCount {
-			break
-		}
+func (r *restAPI) ListJobs(repo string, runID int64, page int) ([]Job, int, error) {
+	var resp struct {
+		TotalCount int   `json:"total_count"`
+		Jobs       []Job `json:"jobs"`
 	}
-	return jobs, nil
+	p := fmt.Sprintf("%s/actions/runs/%d/jobs?filter=latest&per_page=%d&page=%d", repoPath(repo), runID, maxPerPage, page)
+	if err := r.client.Do(http.MethodGet, p, nil, &resp); err != nil {
+		return nil, 0, wrapNotFound(err, http.StatusNotFound)
+	}
+	return resp.Jobs, resp.TotalCount, nil
 }
 
 func (r *restAPI) JobLog(repo string, jobID int64) (io.ReadCloser, error) {

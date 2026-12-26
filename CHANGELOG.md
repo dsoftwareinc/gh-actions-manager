@@ -6,6 +6,9 @@
 - `update-actions --check` lists available updates and exits with status 1 when it finds one, or when it
   can't check every workflow, without writing changes
 - `list-workflows` and `list-actions` take `--json` to print the workflows and the actions as JSON for scripts
+- The `runs` view loads a run's jobs 100 at a time, the next ones as you move down to the end of those loaded, so that
+  runs with hundreds of jobs open at once. The jobs pane's title counts them: `[2] 100/500 Jobs`, then `[2] 500 Jobs`
+  once all are loaded
 
 ## v2.3.0
 
