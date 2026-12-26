@@ -5,6 +5,7 @@ package cmdutil
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -96,7 +97,7 @@ func (a *App) AddGlobalFlags(cmd *cobra.Command) {
 	cmd.PersistentPreRun = func(*cobra.Command, []string) { a.Log.SetVerbosity(a.Verbose) }
 	flags := cmd.PersistentFlags()
 	flags.CountVarP(&a.Verbose, "verbose", "v", "Increase verbosity: -v shows progress, -vv debug details")
-	flags.StringVar(&a.RepoArg, "repo", ".", "Repository to analyze, a local directory or OWNER/REPO")
+	flags.StringVar(&a.RepoArg, "repo", ".", "Repository to analyze, a local directory or OWNER/REPO or Github URL")
 	flags.StringVar(&a.Token, "github-token", "",
 		`GitHub token to use. Defaults to GH_TOKEN or GITHUB_TOKEN, then to "gh auth token"`)
 	flags.BoolVarP(&a.MajorOnly, "major-only", "m", false,
@@ -124,15 +125,46 @@ func FindGitRoot(dir string) string {
 	}
 }
 
-func NormalizeRemoteRepoName(s string) (string, bool) {
+// NormalizeRemoteRepoName converts a GitHub repository name or URL into OWNER/REPO format.
+func NormalizeRemoteRepoName(s, apiHost string) (string, bool) {
 	s = strings.TrimSpace(s)
 
-	s = strings.TrimPrefix(s, "https://")
-	s = strings.TrimPrefix(s, "http://")
-	s = strings.TrimPrefix(s, "github.com/")
+	if IsRemoteRepoName(s) {
+		return s, true
+	}
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
 
-	if !IsRemoteRepoName(s) {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
 		return "", false
 	}
-	return s, true
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", false
+	}
+	gotHost := strings.ToLower(u.Hostname())
+	wantHost := strings.ToLower(strings.TrimSpace(apiHost))
+
+	if gotHost == "www.github.com" {
+		gotHost = "github.com"
+	}
+
+	if wantHost == "www.github.com" {
+		wantHost = "github.com"
+	}
+	if gotHost != wantHost {
+		return "", false
+	}
+	path := strings.TrimRight(u.Path, "/")
+
+	path = strings.TrimPrefix(path, "/")
+
+	path = strings.TrimSuffix(path, ".git")
+
+	if !IsRemoteRepoName(path) {
+		return "", false
+	}
+	return path, true
+
 }

@@ -19,7 +19,7 @@ func githubRepoName(arg, host string) (string, error) {
 	info, err := os.Stat(arg)
 	if err != nil || !info.IsDir() {
 
-		if repoName, ok := cmdutil.NormalizeRemoteRepoName(arg); ok {
+		if repoName, ok := cmdutil.NormalizeRemoteRepoName(arg, host); ok {
 			return repoName, nil
 		}
 		return "", fmt.Errorf("%s is neither a local directory nor a repository in OWNER/REPO format", arg)
@@ -30,7 +30,7 @@ func githubRepoName(arg, host string) (string, error) {
 	}
 	root := cmdutil.FindGitRoot(dir)
 	if root == "" {
-		if repoName, ok := cmdutil.NormalizeRemoteRepoName(arg); ok {
+		if repoName, ok := cmdutil.NormalizeRemoteRepoName(arg, host); ok {
 			return repoName, nil
 		}
 		return "", &notInCloneError{dir}

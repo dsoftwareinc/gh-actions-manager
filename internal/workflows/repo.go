@@ -41,24 +41,23 @@ func openRepo(arg string, getAPI func() (github.API, error)) (repository, error)
 		if root := cmdutil.FindGitRoot(dir); root != "" {
 			return localRepo{root: root}, nil
 		}
-		if _, ok := cmdutil.NormalizeRemoteRepoName(arg); !ok {
+		if !cmdutil.IsRemoteRepoName(arg) {
 			return localRepo{root: dir}, nil
 		}
 	}
-	repoName, ok := cmdutil.NormalizeRemoteRepoName(arg)
-	if !ok {
+	if !cmdutil.IsRemoteRepoName(arg) {
 		return nil, fmt.Errorf("%s is neither a local directory nor a repository in OWNER/REPO format", arg)
 	}
 	api, err := getAPI()
 	if err != nil {
 		return nil, err
 	}
-	if err := api.CheckRepo(repoName); errors.Is(err, github.ErrNotFound) {
-		return nil, fmt.Errorf("repository %s not found, or the token can't access it", repoName)
+	if err := api.CheckRepo(arg); errors.Is(err, github.ErrNotFound) {
+		return nil, fmt.Errorf("repository %s not found, or the token can't access it", arg)
 	} else if err != nil {
 		return nil, err
 	}
-	return &remoteRepo{name: repoName, api: api, shas: make(map[string]string)}, nil
+	return &remoteRepo{name: arg, api: api, shas: make(map[string]string)}, nil
 }
 
 func isYAMLFile(name string) bool {

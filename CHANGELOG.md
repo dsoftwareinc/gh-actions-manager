@@ -1,3 +1,8 @@
+## Unreleased
+
+🚀 Features
+
+Accept GitHub repository URLs in --repo, including URLs from GitHub Enterprise servers.
 ## v2.3.0
 
 ### ⚠️ Breaking Changes
