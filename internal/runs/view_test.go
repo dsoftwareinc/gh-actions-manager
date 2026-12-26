@@ -304,7 +304,7 @@ func TestRunsViewRefresh(t *testing.T) {
 func TestRunsViewIgnoresStaleResponses(t *testing.T) {
 	tv := newTestView(t, newTestRunsAPI(), 140, 30)
 	// The jobs of run 2 arrive while run 1 is selected: cached, not shown.
-	tv.send(jobsMsg{runID: 2, jobs: runningJobs(), updated: at("10:04:30")})
+	tv.send(jobsMsg{runID: 2, from: 1, to: 1, jobs: runningJobs(), total: 3, updated: at("10:04:30")})
 	if tv.jobsRunID != 1 || len(tv.jobs) != 2 {
 		t.Errorf("jobs of run %d shown", tv.jobsRunID)
 	}

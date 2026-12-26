@@ -160,7 +160,8 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 
 - The runs are listed newest first, with the jobs of the selected run under them and the log of the selected job
   beside them (under them in a narrow terminal). Jobs named `group / job`, as reusable workflows name theirs, are
-  grouped.
+  grouped. Jobs load 100 at a time, the next as you move down to the last ones, and the pane's title counts them
+  (`[2] 100/500 Jobs`).
 - Started in a folder that isn't in a git repository, the view looks for clones in its sub-folders, 3 levels down, and
   shows the first one. `r`, or a click on the repository's name at the top (`OWNER/REPO ▾`), lists them all with the
   status of their newest runs, to choose another; `/` there narrows the list to those that match what you type. Those

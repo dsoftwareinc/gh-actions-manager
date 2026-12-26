@@ -28,6 +28,9 @@ type Fake struct {
 	calls    map[string]int                  // method name -> number of calls
 	Puts     []FilePut
 
+	// JobsPerPage is the number of jobs a ListJobs page holds, 0 for 100, as GitHub's.
+	JobsPerPage int
+
 	Deployments map[int64][]github.PendingDeployment // run ID -> what it waits for
 	Reviews     []Review
 	Workflows   map[string][]github.Workflow // repo -> workflows
@@ -231,17 +234,22 @@ func (f *Fake) ListWorkflows(repo string) ([]github.Workflow, error) {
 	return f.Workflows[repo], nil
 }
 
-func (f *Fake) ListJobs(repo string, runID int64) ([]github.Job, error) {
+func (f *Fake) ListJobs(repo string, runID int64, page int) ([]github.Job, int, error) {
 	if err := f.record("ListJobs"); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	jobs, ok := f.Jobs[runID]
 	if !ok {
-		return nil, fmt.Errorf("run %d: %w", runID, github.ErrNotFound)
+		return nil, 0, fmt.Errorf("run %d: %w", runID, github.ErrNotFound)
 	}
-	return jobs, nil
+	perPage := f.JobsPerPage
+	if perPage == 0 {
+		perPage = 100
+	}
+	start := min(max(page-1, 0)*perPage, len(jobs))
+	return jobs[start:min(start+perPage, len(jobs))], len(jobs), nil
 }
 
 func (f *Fake) JobLog(repo string, jobID int64) (io.ReadCloser, error) {

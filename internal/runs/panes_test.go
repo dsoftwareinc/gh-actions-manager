@@ -11,13 +11,13 @@ import (
 
 func TestPaneNumbersInTitles(t *testing.T) {
 	screen := newTestView(t, newTestRunsAPI(), 140, 30).screen()
-	for _, want := range []string{"[1] Runs · 2", "[2] Jobs · CI #12", "[3] Log · test"} {
+	for _, want := range []string{"[1] Runs · 2", "[2] 2 Jobs · CI #12", "[3] Log · test"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("screen lacks %q:\n%s", want, screen)
 		}
 	}
 	// A title cut to fit keeps its number.
-	if screen := newTestView(t, newTestRunsAPI(), 14, 30).screen(); !strings.Contains(screen, "[2] Jobs") {
+	if screen := newTestView(t, newTestRunsAPI(), 14, 30).screen(); !strings.Contains(screen, "[2]") {
 		t.Errorf("a narrow window lost the pane's number:\n%s", screen)
 	}
 }
@@ -49,7 +49,7 @@ func TestDigitsMoveTheZoom(t *testing.T) {
 
 func TestDigitsOnAShortWindow(t *testing.T) {
 	tv := newTestView(t, newTestRunsAPI(), 100, 9)
-	for key, want := range map[string]string{"2": "[2] Jobs", "3": "Process completed", "1": "[1] Runs"} {
+	for key, want := range map[string]string{"2": "[2] 2 Jobs", "3": "Process completed", "1": "[1] Runs"} {
 		tv.press(key)
 		if screen := tv.screen(); !strings.Contains(screen, want) {
 			t.Errorf("after %s the screen lacks %q:\n%s", key, want, screen)

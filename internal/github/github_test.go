@@ -291,21 +291,24 @@ func TestRESTListRunsPages(t *testing.T) {
 
 func TestRESTListJobs(t *testing.T) {
 	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/repos/owner/repo/actions/runs/42/jobs" || r.URL.Query().Get("filter") != "latest" {
+		q := r.URL.Query()
+		if r.URL.Path != "/repos/owner/repo/actions/runs/42/jobs" || q.Get("filter") != "latest" ||
+			q.Get("per_page") != "100" || q.Get("page") != "2" {
 			notFoundHandler(w, r)
 			return
 		}
-		jobs := []map[string]any{{"id": 1, "name": "build", "steps": []map[string]any{{"number": 1, "name": "Set up job"}}}}
-		if r.URL.Query().Get("page") == "2" {
-			jobs = []map[string]any{{"id": 2, "name": "test", "completed_at": nil}}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"total_count": 2, "jobs": jobs})
+		jobs := []map[string]any{{"id": 2, "name": "test", "completed_at": nil,
+			"steps": []map[string]any{{"number": 1, "name": "Set up job"}}}}
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": 101, "jobs": jobs})
 	})
-	jobs, err := a.ListJobs("owner/repo", 42)
+	jobs, total, err := a.ListJobs("owner/repo", 42, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(jobs) != 2 || jobs[0].Steps[0].Name != "Set up job" || jobs[1].Name != "test" || !jobs[1].CompletedAt.IsZero() {
+	if total != 101 {
+		t.Errorf("total = %d, want 101", total)
+	}
+	if len(jobs) != 1 || jobs[0].Name != "test" || jobs[0].Steps[0].Name != "Set up job" || !jobs[0].CompletedAt.IsZero() {
 		t.Errorf("jobs = %+v", jobs)
 	}
 }

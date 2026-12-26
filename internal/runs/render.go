@@ -507,7 +507,11 @@ func (v *runsView) jobsTitle() string {
 	if !ok {
 		return "[2] Jobs"
 	}
-	title := "[2] Jobs · " + runName(run)
+	count := v.jobsCount()
+	if count == "" {
+		count = "Jobs"
+	}
+	title := "[2] " + count + " · " + runName(run)
 	if names := v.waitingFor(run); names != "" {
 		title += " · waiting for " + names
 	}
@@ -567,6 +571,9 @@ func (v *runsView) jobLines(r rect) []string {
 			left += strings.Repeat(" ", gap) + right
 		}
 		lines = append(lines, left)
+	}
+	if v.moreJobs && v.jobList.offset+len(lines) == len(v.rows) && len(lines) < r.h-2 {
+		lines = append(lines, styleFaint.Render(" Loading more jobs…"))
 	}
 	return lines
 }

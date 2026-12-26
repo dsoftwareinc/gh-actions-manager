@@ -69,7 +69,8 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     an old selection is cached, not shown. `debounce` delays the requests a selection needs while moving through a
     list (`seq` drops the stale ones). Completed jobs' logs are cached, as they never change; a running job has no
     log, so its steps are shown until a refresh finds it completed. Clicks are hit-tested with `paneAt`, which follows
-    `layout()`.
+    `layout()`. A run's jobs load a page at a time (`jobpages.go`): the next as the selection nears the end of those
+    loaded, and a failed run's until one failed job shows.
   - `textpane.go`: a scrolled text and its search, for the log pane's two texts: the log and the workflow file
     (`workflowfile.go`). Search matches are highlighted in the rendered lines (not with the viewport's highlights), so
     that jumps also work with wrapped lines.
