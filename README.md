@@ -187,6 +187,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `enter`                     | Go to the jobs, then to the log; download the selected artifact        |
 | `→` `←`                     | Show, hide a job's steps: selecting a step scrolls the log to it       |
 | `v`                         | View the run's workflow file at the run's commit, or the log again     |
+| `y`                         | Copy the selected run's URL to the clipboard                           |
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
 | `/`                         | In the runs: filter them by workflow, branch, user, event or status    |
@@ -261,9 +262,15 @@ order. `enter` shows the one selected, `esc` goes back to the whole list.
 Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local workflow files are
 rewritten in place, and remote repositories get one commit per updated workflow.
 
+Use `--check` in CI to exit with status 1 when an update is available. This mode only reports changes. It also fails when
+a workflow can't be read or parsed, or when there are no workflows to check.
+
 ```shell
 # Check for updates in the current repository
 gh actions-manager update-actions
+
+# Fail a CI job if updates are available
+gh actions-manager update-actions --check
 
 # Apply updates to local workflow files
 gh actions-manager update-actions --update
@@ -282,9 +289,10 @@ Usage:
   gh actions-manager update-actions [flags]
 
 Flags:
-      --commit-msg string   Commit message, only used for remote repos (default "chore(ci):update actions")
-  -h, --help                help for update-actions
-  -u, --update              Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
+      --check[=true|false]    Exit with status 1 if any updates are available, without writing changes
+      --commit-msg string     Commit message, only used for remote repos (default "chore(ci):update actions")
+  -h, --help[=true|false]     help for update-actions
+  -u, --update[=true|false]   Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
 ```
 
 ### `list-workflows`
@@ -301,6 +309,25 @@ gh actions-manager --repo OWNER/REPO list-workflows
 .github/workflows/test.yml - Test
 ```
 
+With `--json`, prints the workflows as a JSON array of objects with `path` and `name`:
+
+```shell
+gh actions-manager list-workflows --json
+```
+
+```json
+[{"path":".github/workflows/publish.yml","name":"Publish"},{"path":".github/workflows/test.yml","name":"Test"}]
+```
+
+```text
+Usage:
+  gh actions-manager list-workflows [flags]
+
+Flags:
+  -h, --help[=true|false]   help for list-workflows
+      --json[=true|false]   Print workflows as JSON
+```
+
 ### `list-actions`
 
 Lists every action and reusable workflow referenced in a workflow file, given by its path or its file name in `.github/workflows`.
@@ -314,6 +341,26 @@ gh actions-manager --repo OWNER/REPO list-actions .github/workflows/test.yml
 actions/checkout@v3
 actions/setup-python@v4
 release-drafter/release-drafter@v5
+```
+
+With `--json`, prints the actions as a JSON array of objects with `name`, `version`, and `workflow` (the workflow's path).
+An action with no `@version`, such as a local action or a Docker image, has an empty `version`:
+
+```shell
+gh actions-manager list-actions test.yml --json
+```
+
+```json
+[{"name":"actions/checkout","version":"v3","workflow":".github/workflows/test.yml"},{"name":"actions/setup-python","version":"v4","workflow":".github/workflows/test.yml"}]
+```
+
+```text
+Usage:
+  gh actions-manager list-actions WORKFLOW [flags]
+
+Flags:
+  -h, --help[=true|false]   help for list-actions
+      --json[=true|false]   Print actions as JSON
 ```
 
 ## Global options
