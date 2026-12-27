@@ -2,13 +2,12 @@
 
 ### 🚀 Features
 
-- `y` in the `runs` view copies the selected run's URL to the clipboard (OSC 52, so it works over SSH too)
-- `update-actions --check` lists available updates and exits with status 1 when it finds one, or when it
-  can't check every workflow, without writing changes
-- `list-workflows` and `list-actions` take `--json` to print the workflows and the actions as JSON for scripts
-- The `runs` view loads a run's jobs 100 at a time, the next ones as you move down to the end of those loaded, so that
-  runs with hundreds of jobs open at once. The jobs pane's title counts them: `[2] 100/500 Jobs`, then `[2] 500 Jobs`
-  once all are loaded
+- `y` in the `runs` view copies the selected run's URL, over SSH too (OSC 52)
+- `update-actions --check` lists updates without applying them, and exits with status 1 if it finds any, can't check
+  every workflow, or finds no workflows
+- `list-workflows --json` and `list-actions --json` print JSON for scripts
+- The `runs` view loads a run's jobs 100 at a time as you move down, so that large runs open quickly, and counts them in
+  the pane's title (`100/500 Jobs`)
 
 ## v2.3.0
 
