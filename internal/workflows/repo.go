@@ -30,9 +30,9 @@ type repository interface {
 	ResolveWorkflow(arg string) string
 }
 
-// openRepo opens a local directory (the enclosing git repository's root, if there is one) or an OWNER/REPO.
-// getAPI is only called for remote repositories.
-func openRepo(arg string, getAPI func() (github.API, error)) (repository, error) {
+// openRepo opens a local directory (the enclosing git repository's root, if there is one) or a remote one, given as
+// OWNER/REPO or its URL. getAPI is only called for remote repositories, and apiHost, which returns its host, after it.
+func openRepo(arg string, getAPI func() (github.API, error), apiHost func() string) (repository, error) {
 	if info, err := os.Stat(arg); err == nil && info.IsDir() {
 		dir, err := filepath.Abs(arg)
 		if err != nil {
@@ -45,19 +45,23 @@ func openRepo(arg string, getAPI func() (github.API, error)) (repository, error)
 			return localRepo{root: dir}, nil
 		}
 	}
-	if !cmdutil.IsRemoteRepoName(arg) {
-		return nil, fmt.Errorf("%s is neither a local directory nor a repository in OWNER/REPO format", arg)
+	if _, _, ok := cmdutil.ParseRemoteRepo(arg); !ok {
+		return nil, cmdutil.NotARepoError(arg)
 	}
 	api, err := getAPI()
 	if err != nil {
 		return nil, err
 	}
-	if err := api.CheckRepo(arg); errors.Is(err, github.ErrNotFound) {
-		return nil, fmt.Errorf("repository %s not found, or the token can't access it", arg)
+	name, err := cmdutil.RemoteRepoName(arg, apiHost())
+	if err != nil {
+		return nil, err
+	}
+	if err := api.CheckRepo(name); errors.Is(err, github.ErrNotFound) {
+		return nil, fmt.Errorf("repository %s not found, or the token can't access it", name)
 	} else if err != nil {
 		return nil, err
 	}
-	return &remoteRepo{name: arg, api: api, shas: make(map[string]string)}, nil
+	return &remoteRepo{name: name, api: api, shas: make(map[string]string)}, nil
 }
 
 func isYAMLFile(name string) bool {

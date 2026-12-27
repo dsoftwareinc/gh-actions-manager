@@ -41,7 +41,8 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   root command opens the `runs` view and takes its flags too; it adds each feature's commands.
 - **`internal/cmdutil`**: what every command shares. `App` holds the output, the logger and the global flags
   (`AddGlobalFlags`: `--repo`, `--github-token`, `-v`, `-m`) and creates the GitHub API client lazily (`App.GitHub`),
-  so local-only commands never resolve a token. `IsRemoteRepoName` and `FindGitRoot` interpret `--repo`.
+  so local-only commands never resolve a token. `RemoteRepoName`, which takes OWNER/REPO or a URL on the API's host,
+  `IsRemoteRepoName` and `FindGitRoot` interpret `--repo`.
 - **`internal/github`**: the `API` interface and its REST implementation on go-gh's client. Without a token it uses
   `anonymousClient`, because go-gh refuses to build a client without one. Missing resources map to `ErrNotFound`.
   `JobLog` and `DownloadArtifact` follow GitHub's redirect to a storage host, to which go-gh never sends the token, on

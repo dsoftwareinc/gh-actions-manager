@@ -2,7 +2,6 @@ package runs
 
 import (
 	"bufio"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,16 +12,12 @@ import (
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/cmdutil"
 )
 
-// githubRepoName returns the OWNER/REPO that arg names on host. arg is what --repo takes: OWNER/REPO, or a local
-// directory, whose git repository's remotes say which GitHub repository it is a clone of.
+// githubRepoName returns the OWNER/REPO that arg names on host. arg is what --repo takes: OWNER/REPO, its URL, or a
+// local directory, whose git repository's remotes say which GitHub repository it is a clone of.
 func githubRepoName(arg, host string) (string, error) {
 	info, err := os.Stat(arg)
 	if err != nil || !info.IsDir() {
-
-		if repoName, ok := cmdutil.NormalizeRemoteRepoName(arg, host); ok {
-			return repoName, nil
-		}
-		return "", fmt.Errorf("%s is neither a local directory nor a repository in OWNER/REPO format", arg)
+		return cmdutil.RemoteRepoName(arg, host)
 	}
 	dir, err := filepath.Abs(arg)
 	if err != nil {
@@ -30,8 +25,9 @@ func githubRepoName(arg, host string) (string, error) {
 	}
 	root := cmdutil.FindGitRoot(dir)
 	if root == "" {
-		if repoName, ok := cmdutil.NormalizeRemoteRepoName(arg, host); ok {
-			return repoName, nil
+		// Not a URL: github.com/OWNER/REPO is also how a tree of clones is laid out, and this folder exists.
+		if cmdutil.IsRemoteRepoName(arg) {
+			return arg, nil
 		}
 		return "", &notInCloneError{dir}
 	}

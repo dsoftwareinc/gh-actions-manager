@@ -44,6 +44,19 @@ func TestListWorkflowsRemote(t *testing.T) {
 	}
 }
 
+func TestCommandsTakeURL(t *testing.T) {
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", ".github/workflows/ci.yml", sampleWorkflow)
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"list-workflows"}, {"list-actions", "ci.yml"}, {"update-actions"}} {
+		byName := runCmd(t, api, "token", append([]string{"--repo", "owner/repo"}, args...)...)
+		byURL := runCmd(t, api, "token", append([]string{"--repo", "https://github.com/owner/repo"}, args...)...)
+		if byURL.err != nil || byURL.stdout != byName.stdout || byURL.stdout == "" {
+			t.Errorf("%v with a URL: stdout = %q, err = %v; want %q", args, byURL.stdout, byURL.err, byName.stdout)
+		}
+	}
+}
+
 func TestListWorkflowsLocalJSON(t *testing.T) {
 	root := newLocalRepo(t)
 	writeFile(t, filepath.Join(root, ".github", "workflows", "no-name.yml"), "on: [push]\njobs: {}\n")

@@ -2,7 +2,7 @@ package cmdutil
 
 import "testing"
 
-func TestNormalizeRemoteRepoName(t *testing.T) {
+func TestRemoteRepoName(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   string
@@ -32,7 +32,7 @@ func TestNormalizeRemoteRepoName(t *testing.T) {
 			ok:      true,
 		},
 		{
-			name:    "url without schema",
+			name:    "url without scheme",
 			input:   "github.com/golang/go",
 			apiHost: "github.com",
 			want:    "golang/go",
@@ -60,7 +60,7 @@ func TestNormalizeRemoteRepoName(t *testing.T) {
 			ok:      false,
 		},
 		{
-			name:    "missing host after schema",
+			name:    "missing host after scheme",
 			input:   "https://golang/go",
 			apiHost: "github.com",
 			want:    "",
@@ -101,17 +101,50 @@ func TestNormalizeRemoteRepoName(t *testing.T) {
 			want:    "golang/go",
 			ok:      true,
 		},
+		{
+			name:    "enterprise url with a port",
+			input:   "https://github.example.com:8443/acme/app",
+			apiHost: "github.example.com:8443",
+			want:    "acme/app",
+			ok:      true,
+		},
+		{
+			name:    "another port",
+			input:   "https://github.example.com:8443/acme/app",
+			apiHost: "github.example.com",
+			want:    "",
+			ok:      false,
+		},
+		{
+			name:    "default port",
+			input:   "https://github.example.com:443/acme/app",
+			apiHost: "github.example.com",
+			want:    "acme/app",
+			ok:      true,
+		},
+		{
+			name:    "folders, not a host",
+			input:   "src/acme/app",
+			apiHost: "github.com",
+			want:    "",
+			ok:      false,
+		},
+		{
+			name:    "relative path",
+			input:   "../acme/app",
+			apiHost: "github.com",
+			want:    "",
+			ok:      false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := NormalizeRemoteRepoName(tt.input, tt.apiHost)
-
+			got, err := RemoteRepoName(tt.input, tt.apiHost)
 			if got != tt.want {
 				t.Errorf("got: %q, want: %q", got, tt.want)
 			}
-
-			if ok != tt.ok {
-				t.Errorf("got ok: %v, want: %v", ok, tt.ok)
+			if (err == nil) != tt.ok {
+				t.Errorf("got err: %v, want ok: %v", err, tt.ok)
 			}
 		})
 	}

@@ -78,7 +78,7 @@ WORKFLOW is a path to the workflow file, or its file name in .github/workflows.`
 }
 
 func openRepoArg(a *cmdutil.App) (repository, error) {
-	repo, err := openRepo(a.RepoArg, a.GitHub)
+	repo, err := openRepo(a.RepoArg, a.GitHub, a.APIHost)
 	if err != nil {
 		return nil, err
 	}

@@ -17,9 +17,11 @@ func noAPI() (github.API, error) {
 	return nil, errors.New("the API must not be used for local repositories")
 }
 
+func onGitHub() string { return "github.com" }
+
 func TestOpenRepoLocal(t *testing.T) {
 	root := newLocalRepo(t)
-	repo, err := openRepo(root, noAPI)
+	repo, err := openRepo(root, noAPI, onGitHub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +34,7 @@ func TestOpenRepoFromSubdirectoryFindsRoot(t *testing.T) {
 	root := newLocalRepo(t)
 	sub := filepath.Join(root, "docs", "guide")
 	mustMkdir(t, sub)
-	repo, err := openRepo(sub, noAPI)
+	repo, err := openRepo(sub, noAPI, onGitHub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +45,7 @@ func TestOpenRepoFromSubdirectoryFindsRoot(t *testing.T) {
 
 func TestOpenRepoDirectoryOutsideGit(t *testing.T) {
 	dir := t.TempDir()
-	repo, err := openRepo(dir, noAPI)
+	repo, err := openRepo(dir, noAPI, onGitHub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +58,7 @@ func TestOpenRepoRemote(t *testing.T) {
 	api := githubtest.NewFake()
 	api.AddFile("owner/repo", "README.md", "")
 	t.Chdir(t.TempDir())
-	repo, err := openRepo("owner/repo", func() (github.API, error) { return api, nil })
+	repo, err := openRepo("owner/repo", func() (github.API, error) { return api, nil }, onGitHub)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +67,45 @@ func TestOpenRepoRemote(t *testing.T) {
 	}
 }
 
+func TestOpenRepoURL(t *testing.T) {
+	api := githubtest.NewFake()
+	api.AddFile("owner/repo", "README.md", "")
+	getAPI := func() (github.API, error) { return api, nil }
+	t.Chdir(t.TempDir())
+	for _, arg := range []string{
+		"https://github.com/owner/repo", "github.com/owner/repo", "https://github.com/owner/repo.git",
+	} {
+		repo, err := openRepo(arg, getAPI, onGitHub)
+		if err != nil {
+			t.Errorf("openRepo(%q): %v", arg, err)
+			continue
+		}
+		if !repo.IsRemote() || repo.String() != "owner/repo" {
+			t.Errorf("openRepo(%q) = %v, want remote owner/repo", arg, repo)
+		}
+	}
+	onEnterprise := func() string { return "github.example.com" }
+	if _, err := openRepo("https://github.com/owner/repo", getAPI, onEnterprise); err == nil ||
+		!strings.Contains(err.Error(), "github.example.com") {
+		t.Errorf("URL on another host: err = %v", err)
+	}
+}
+
+func TestOpenRepoDirectoryNamedLikeURL(t *testing.T) {
+	t.Chdir(t.TempDir())
+	mustMkdir(t, filepath.FromSlash("github.com/owner/repo"))
+	repo, err := openRepo("github.com/owner/repo", noAPI, onGitHub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo.IsRemote() {
+		t.Errorf("got remote %v, want the local directory", repo)
+	}
+}
+
 func TestOpenRepoRemoteNotFound(t *testing.T) {
 	t.Chdir(t.TempDir())
-	_, err := openRepo("owner/missing", func() (github.API, error) { return githubtest.NewFake(), nil })
+	_, err := openRepo("owner/missing", func() (github.API, error) { return githubtest.NewFake(), nil }, onGitHub)
 	if err == nil || !strings.Contains(err.Error(), "repository owner/missing not found") {
 		t.Errorf("got %v", err)
 	}
@@ -76,7 +114,7 @@ func TestOpenRepoRemoteNotFound(t *testing.T) {
 func TestOpenRepoInvalid(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, arg := range []string{"./local-but-missing", "../x", "owner/.", "-owner/repo", "/nonexistent/path/xyz", "owner", "a/b/c"} {
-		if _, err := openRepo(arg, noAPI); err == nil {
+		if _, err := openRepo(arg, noAPI, onGitHub); err == nil {
 			t.Errorf("openRepo(%q) did not fail", arg)
 		}
 	}

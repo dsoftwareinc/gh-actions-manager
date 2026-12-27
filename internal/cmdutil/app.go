@@ -97,7 +97,7 @@ func (a *App) AddGlobalFlags(cmd *cobra.Command) {
 	cmd.PersistentPreRun = func(*cobra.Command, []string) { a.Log.SetVerbosity(a.Verbose) }
 	flags := cmd.PersistentFlags()
 	flags.CountVarP(&a.Verbose, "verbose", "v", "Increase verbosity: -v shows progress, -vv debug details")
-	flags.StringVar(&a.RepoArg, "repo", ".", "Repository to analyze, a local directory or OWNER/REPO or Github URL")
+	flags.StringVar(&a.RepoArg, "repo", ".", "Repository to analyze, a local directory, OWNER/REPO or a GitHub URL")
 	flags.StringVar(&a.Token, "github-token", "",
 		`GitHub token to use. Defaults to GH_TOKEN or GITHUB_TOKEN, then to "gh auth token"`)
 	flags.BoolVarP(&a.MajorOnly, "major-only", "m", false,
@@ -125,46 +125,55 @@ func FindGitRoot(dir string) string {
 	}
 }
 
-// NormalizeRemoteRepoName converts a GitHub repository name or URL into OWNER/REPO format.
-func NormalizeRemoteRepoName(s, apiHost string) (string, bool) {
+// ParseRemoteRepo splits s, a --repo value, into the host and the OWNER/REPO it names. s is OWNER/REPO, for which host
+// is "", or a repository's URL, whose scheme may be left out. ok is false if s is neither.
+func ParseRemoteRepo(s string) (host, repo string, ok bool) {
 	s = strings.TrimSpace(s)
-
 	if IsRemoteRepoName(s) {
-		return s, true
+		return "", s, true
 	}
 	if !strings.Contains(s, "://") {
-		s = "http://" + s
+		// Without a scheme, only a dot tells a host from a folder.
+		if first, _, _ := strings.Cut(s, "/"); strings.HasPrefix(first, ".") || !strings.Contains(first, ".") {
+			return "", "", false
+		}
+		s = "https://" + s
 	}
-
 	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
-		return "", false
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", false
 	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", false
+	repo = strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+	if !IsRemoteRepoName(repo) {
+		return "", "", false
 	}
-	gotHost := strings.ToLower(u.Hostname())
-	wantHost := strings.ToLower(strings.TrimSpace(apiHost))
+	return normalizeHost(u.Host), repo, true
+}
 
-	if gotHost == "www.github.com" {
-		gotHost = "github.com"
+// RemoteRepoName returns the OWNER/REPO that s, a --repo value that is not a local directory, names on apiHost, the
+// host the API client is for. A URL on another host is an error, as its repository is not the one the API would find.
+func RemoteRepoName(s, apiHost string) (string, error) {
+	host, repo, ok := ParseRemoteRepo(s)
+	if !ok {
+		return "", NotARepoError(s)
 	}
-
-	if wantHost == "www.github.com" {
-		wantHost = "github.com"
+	if want := normalizeHost(apiHost); host != "" && host != want {
+		return "", fmt.Errorf("%s is on %s, but the GitHub host in use is %s: set GH_HOST to change it", s, host, want)
 	}
-	if gotHost != wantHost {
-		return "", false
+	return repo, nil
+}
+
+// NotARepoError is the error for s, a --repo value that names neither a directory nor a repository.
+func NotARepoError(s string) error {
+	return fmt.Errorf("%s is neither a local directory nor a repository, as OWNER/REPO or its URL", s)
+}
+
+// normalizeHost makes two spellings of a host equal. It keeps a port, unless it is the default one.
+func normalizeHost(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ":443")
+	if host == "www.github.com" {
+		return "github.com"
 	}
-	path := strings.TrimRight(u.Path, "/")
-
-	path = strings.TrimPrefix(path, "/")
-
-	path = strings.TrimSuffix(path, ".git")
-
-	if !IsRemoteRepoName(path) {
-		return "", false
-	}
-	return path, true
-
+	return host
 }

@@ -1,6 +1,7 @@
 package runs
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,6 +64,21 @@ func TestGithubRepoName(t *testing.T) {
 	git("remote", "add", "origin", "git@github.com:owner/repo.git")
 	if got, err := githubRepoName(sub, "github.com"); err != nil || got != "owner/repo" {
 		t.Errorf("from a subdirectory of a clone: got %q, %v", got, err)
+	}
+}
+
+func TestGithubRepoNameURL(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if got, err := githubRepoName("https://github.com/owner/repo", "github.com"); err != nil || got != "owner/repo" {
+		t.Errorf("URL: got %q, %v", got, err)
+	}
+	if _, err := githubRepoName("https://github.com/owner/repo", "github.example.com"); err == nil {
+		t.Error("expected an error for a URL on another host")
+	}
+	mustMkdir(t, filepath.FromSlash("github.com/owner/services"))
+	var outside *notInCloneError
+	if got, err := githubRepoName("github.com/owner/services", "github.com"); !errors.As(err, &outside) {
+		t.Errorf("a folder named like a URL: got %q, %v; want its clones to be looked for", got, err)
 	}
 }
 
