@@ -8,6 +8,7 @@
 - `list-workflows --json` and `list-actions --json` print JSON for scripts
 - The `runs` view loads a run's jobs 100 at a time as you move down, so that large runs open quickly, and counts them in
   the pane's title (`100/500 Jobs`)
+- `--repo` takes a repository's URL too, such as `https://github.com/OWNER/REPO`, also on a GitHub Enterprise server
 
 ## v2.3.0
 

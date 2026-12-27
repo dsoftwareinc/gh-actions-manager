@@ -7,7 +7,7 @@ Debug CI failures without leaving your terminal, and keep your pinned actions cu
 - **From a red run to its error in one key.** A failed run opens on its first error, its log is split by step, and
   `e`, `[` `]` and `/` move through it.
 - **Nothing to set up.** A [GitHub CLI](https://cli.github.com/) extension that uses your `gh` login, in any clone,
-  or on any repository with `--repo OWNER/REPO`.
+  or on any repository with `--repo OWNER/REPO` or a Github URL.
 - **One tool for your CI.** Browse runs, start workflows, approve deployments and download artifacts, and update
   outdated actions in local clones or remote repositories, keeping those pinned to a commit pinned.
 
@@ -77,6 +77,15 @@ gh actions-manager
 
 A failed run opens on its first error. Press `?` in the view for its keys; see [`runs`](#runs-default) for more.
 
+To analyze a remote repository without cloning it, pass its repository name or GitHub URL using --repo:
+
+```shell
+# Using OWNER/REPO
+gh actions-manager --repo OWNER/REPO
+
+# Using a GitHub URL
+gh actions-manager --repo https://github.com/OWNER/REPO
+```
 To see which actions have updates available:
 
 ```shell
@@ -381,7 +390,7 @@ Flags:
       --interval duration     Time between refreshes, 0 to turn them off (default 30s)
   -L, --limit int             Number of runs to show (default 50)
   -m, --major-only            Update major versions only, e.g., v1.2.3 will not be upgraded to v1.2.4 but to v2
-      --repo string           Repository to analyze, a local directory or OWNER/REPO (default ".")
+      --repo string           Repository to analyze, a local directory or OWNER/REPO or Github URL (default ".")
   -s, --status string         Show the runs with a status or conclusion, e.g. in_progress or failure
   -v, --verbose count         Increase verbosity: -v shows progress, -vv debug details
       --version               version for gh actions-manager
