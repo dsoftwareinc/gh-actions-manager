@@ -1,5 +1,9 @@
 ## Unreleased
 
+### 🐛 Bug Fixes
+
+- `runs --help` names the key that lists the other repositories: `r`, not `p`
+
 ### 🧰 Maintenance
 
 - Updated dependencies, among them the YAML parser, `go.yaml.in/yaml`, from v3 to v4

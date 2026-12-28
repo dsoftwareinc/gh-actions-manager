@@ -26,7 +26,7 @@ func NewCmd(a *cmdutil.App) *cobra.Command {
 that refreshes by itself. Press ? in the view for its keys.
 
 The repository is --repo: OWNER/REPO, or a local clone, whose remotes say which GitHub repository it is. In a folder
-that isn't in a git repository, the view shows one of the clones in its sub-folders, and p lists the others.`,
+that isn't in a git repository, the view shows one of the clones in its sub-folders, and r lists the others.`,
 		Example: `  gh actions-manager runs
   gh actions-manager runs --branch main --workflow ci.yml
   gh actions-manager --repo cli/cli runs --status failure`,
