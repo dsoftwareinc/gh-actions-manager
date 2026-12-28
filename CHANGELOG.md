@@ -1,7 +1,13 @@
 ## Unreleased
 
+### 🚀 Features
+
+- A Neovim plugin, [gh-actions-manager.nvim](https://github.com/dsoftwareinc/gh-actions-manager.nvim), opens the `runs`
+  view in a float
+
 ### 🐛 Bug Fixes
 
+- Closing the terminal while an artifact downloads no longer leaves its unfinished hidden folder behind
 - `runs --help` names the key that lists the other repositories: `r`, not `p`
 
 ### 🧰 Maintenance

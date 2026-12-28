@@ -23,6 +23,7 @@ Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in yo
 - [Download artifacts](#download-artifacts), unzipped.
 - [Run a workflow by hand](#run-a-workflow-by-hand), with a form for its inputs.
 - [Approve deployments](#approve-deployments) that wait for a review.
+- [Open it in Neovim](#in-neovim), in a float over your code.
 - [Update outdated actions](#update-actions) and reusable workflows, keeping those pinned to a commit SHA pinned.
 
 ## Installation
@@ -65,6 +66,18 @@ go install github.com/dsoftwareinc/gh-actions-manager/v2@latest
 > gh extension remove actions-update
 > gh extension install dsoftwareinc/gh-actions-manager
 > ```
+
+### In Neovim
+
+[gh-actions-manager.nvim](https://github.com/dsoftwareinc/gh-actions-manager.nvim) opens the runs in a float, as LazyVim
+does lazygit, with `<leader>ga`, or `<leader>gA` for those of the current branch. It installs the extension if it is
+missing. With lazy.nvim, in LazyVim as `lua/plugins/gh-actions.lua`:
+
+```lua
+return { "dsoftwareinc/gh-actions-manager.nvim", opts = {} }
+```
+
+![The runs in a float over the code in Neovim](docs/neovim.gif)
 
 ## Quick start
 

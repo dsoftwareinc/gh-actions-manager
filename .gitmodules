@@ -1,0 +1,3 @@
+[submodule "gh-actions-manager.nvim"]
+	path = gh-actions-manager.nvim
+	url = https://github.com/dsoftwareinc/gh-actions-manager.nvim

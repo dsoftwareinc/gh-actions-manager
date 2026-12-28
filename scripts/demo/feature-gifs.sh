@@ -186,16 +186,70 @@ EOF
 	cap 400
 }
 
+record_neovim() { # needs nvim, the plugin's submodule, and snacks.nvim (SNACKS_DIR)
+	local repo=$work/shop snacks=${SNACKS_DIR:-$HOME/.local/share/nvim/lazy/snacks.nvim}
+	local plugin=$root/gh-actions-manager.nvim
+	command -v nvim >/dev/null || fail "nvim not found"
+	[ -d "$snacks" ] || fail "no snacks.nvim in $snacks: set SNACKS_DIR"
+	[ -f "$plugin/lazy.lua" ] || fail "no plugin: run git submodule update --init"
+	mkdir -p "$repo/checkout"
+	git init -q "$repo"
+	git -C "$repo" remote add origin https://github.localhost/acme/shop.git
+	cat >"$repo/checkout/discount.go" <<'EOF'
+package checkout
+
+// Total returns the price of the items after the discount, a percentage.
+func Total(items []Item, discount int) float64 {
+	total := 0.0
+	for _, item := range items {
+		total += item.Price
+	}
+	return total * float64(100-discount) / 100
+}
+EOF
+	cat >"$work/init.lua" <<EOF
+vim.opt.rtp:prepend("$snacks")
+vim.opt.rtp:prepend("$plugin")
+vim.g.mapleader = " "
+vim.o.termguicolors = true
+vim.o.number = true
+vim.o.showcmd = false
+require("gh-actions-manager").setup({ cmd = { "$work/gh-actions-manager" }, win = { border = "rounded" } })
+for _, key in ipairs(dofile("$plugin/lazy.lua")[2].keys) do
+  vim.keymap.set("n", key[1], key[2])
+end
+EOF
+	open "$repo" "nvim --clean -u $work/init.lua checkout/discount.go"
+	wait_for 'func Total'
+	settle 0.5
+	cap 150
+	key Space g a
+	wait_for 'Deploy 2.4.0'
+	settle 1
+	cap 150
+	press 70 Down
+	press 300 Down
+	key Escape
+	sleep 0.12 # any closer than 50 ms, and Neovim takes them for alt+esc
+	key Escape
+	sleep 0.3
+	press 200 q
+	key Space g a
+	settle 0.5
+	wait_for 'Jobs · CI #417' # the same view, as it was left
+	cap 250
+}
+
 (cd "$here" && go build -o "$work/api" ./api)
 mkdir -p "$work/config" "$work/clones"
 export GIT_PAGER=cat
-all=(runs repos filter workflow_file artifacts dispatch approve update_actions)
+all=(runs repos filter workflow_file artifacts dispatch approve update_actions neovim)
 [ $# -gt 0 ] || set -- "${all[@]}"
 for name in "$@"; do
 	name=${name//-/_}
 	declare -F "record_$name" >/dev/null || fail "no recording named $name, only: ${all[*]}"
 	case $name in
-	runs) rows=34 ;;
+	runs | neovim) rows=34 ;;
 	update_actions) rows=22 ;;
 	*) rows=26 ;;
 	esac

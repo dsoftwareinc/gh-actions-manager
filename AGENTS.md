@@ -23,7 +23,7 @@ gh extension install .
 
 # Re-record the README's GIFs, all or some, on made-up repositories (needs tmux, ImageMagick and DejaVu Sans Mono).
 # runs is docs/runs.gif, the animation at the top: a failed run, opened on its error.
-scripts/demo/feature-gifs.sh [runs repos filter workflow-file artifacts dispatch approve update-actions]
+scripts/demo/feature-gifs.sh [runs repos filter workflow-file artifacts dispatch approve update-actions neovim]
 ```
 
 ## Architecture
@@ -125,6 +125,15 @@ stay named `gh-actions-manager`).
   quotes `--help` output (the `text` blocks that start with `Usage:`): regenerate them after changing a flag.
 - The runs view lists its keys in three places that change together: the footer's hints and the `?` screen
   (`hints` in `internal/runs/render.go` and `helpColumns` in `help.go`), and the README's keys table.
+
+## The Neovim plugin
+
+`gh-actions-manager.nvim/` is a git submodule: the Neovim plugin that shows the runs view in a float, a repository of
+its own from which users install it. A fresh clone needs `git submodule update --init`; CI and the release build don't
+use it. Commit and push a change there first (`scripts/test` runs its tests), then commit the submodule's new commit
+here.
+The plugin only hosts the view: it runs `gh actions-manager runs` and knows none of its keys, and of its flags only
+`--branch`.
 
 ## Design docs
 
