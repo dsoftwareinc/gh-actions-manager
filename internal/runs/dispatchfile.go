@@ -3,7 +3,7 @@ package runs
 import (
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // dispatchInput is an input of a workflow_dispatch trigger.

@@ -1,3 +1,9 @@
+## Unreleased
+
+### 🧰 Maintenance
+
+- Updated dependencies, among them the YAML parser, `go.yaml.in/yaml`, from v3 to v4
+
 ## v2.4.0
 
 ### 🚀 Features
