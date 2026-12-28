@@ -5,8 +5,11 @@ package runs
 import (
 	"errors"
 	"fmt"
+	"os"
+	"os/signal"
 	"path"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -105,8 +108,29 @@ func Run(a *cmdutil.App, opts Options) error {
 		first.status = "Stopped looking after 5,000 folders: some repositories may be missing"
 	}
 	defer first.downloads.stop()
-	_, err = tea.NewProgram(view).Run()
+	program := tea.NewProgram(view)
+	defer quitOnHangup(program)()
+	_, err = program.Run()
 	return err
+}
+
+// quitOnHangup makes the program quit when its terminal closes, so that Run cleans up: Bubble Tea handles SIGINT and
+// SIGTERM, but SIGHUP would end the process at once. The function it returns undoes it.
+func quitOnHangup(p *tea.Program) (stop func()) {
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-hangup:
+			p.Quit()
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(hangup)
+		close(done)
+	}
 }
 
 // newView returns the runs view of a repository, or one that switches between several, and the first one's own view.
