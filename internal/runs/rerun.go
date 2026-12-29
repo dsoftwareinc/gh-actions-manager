@@ -1,0 +1,191 @@
+package runs
+
+import (
+	"net/http"
+	"slices"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
+)
+
+// rerunWindow runs a completed run again: it asks which of its jobs, and whether they log more.
+type rerunWindow struct {
+	v           *runsView
+	run         github.WorkflowRun
+	job         github.Job // the job selected when it opened, zero if none
+	fields      form
+	jobs, debug *formField
+
+	sending bool
+	problem string // GitHub's answer when it refused
+}
+
+// The values of the window's list of jobs.
+const (
+	rerunFailed = "failed"
+	rerunAll    = "all"
+	rerunOne    = "job"
+)
+
+// rerunAttempt is an attempt of a run that GitHub agreed to run again.
+type rerunAttempt struct {
+	runID   int64
+	attempt int
+}
+
+type (
+	rerunMsg struct {
+		window *rerunWindow
+		what   string // the jobs that run again
+		err    error
+	}
+	// recheckMsg asks for the runs once more, as the last answer still had the attempt before a re-run.
+	recheckMsg struct{}
+)
+
+func (v *runsView) openRerun() tea.Cmd {
+	run, ok := v.selectedRun()
+	switch {
+	case !ok:
+		return nil
+	case !v.hasToken:
+		v.status = "Re-running a workflow needs a token: run gh auth login, or pass --github-token"
+		return nil
+	case run.Status != "completed":
+		v.status = runName(run) + " is still running: x cancels it"
+		return nil
+	}
+	w := &rerunWindow{v: v, run: run}
+	var choices []choice
+	if v.hasFailedJobs(run) {
+		choices = append(choices, choice{rerunFailed, "failed jobs"})
+	}
+	choices = append(choices, choice{rerunAll, "all jobs"})
+	chosen := choices[0].value
+	if j, ok := v.selectedJob(); ok && v.jobsRunID == run.ID {
+		w.job = j
+		choices = append(choices, choice{rerunOne, "only " + j.Name})
+		if v.focus == paneJobs || v.focus == paneLog {
+			chosen = rerunOne
+		}
+	}
+	w.jobs = newListField("jobs", chosen, choices)
+	w.debug = &formField{name: "debug logging", kind: fieldCheck}
+	w.fields.fields = []*formField{w.jobs, w.debug}
+	v.window = w
+	return nil
+}
+
+// hasFailedJobs reports whether a run has jobs that GitHub counts as failed: those cancelled are. They may not have
+// loaded, but the run's conclusion then tells.
+func (v *runsView) hasFailedJobs(run github.WorkflowRun) bool {
+	again := func(conclusion string) bool {
+		return conclusion == "failure" || conclusion == "timed_out" || conclusion == "cancelled"
+	}
+	return again(run.Conclusion) || v.jobsRunID == run.ID &&
+		slices.ContainsFunc(v.jobs, func(j github.Job) bool { return again(j.Conclusion) })
+}
+
+func (w *rerunWindow) title() string { return "Re-run " + runName(w.run) }
+
+func (w *rerunWindow) form() *form { return &w.fields }
+
+func (w *rerunWindow) keys() []string {
+	return []string{"↑↓ field", "←→ choose", "space toggle", "enter re-run", "esc cancel"}
+}
+
+func (w *rerunWindow) notice() string {
+	switch {
+	case w.sending:
+		return styleFaint.Render("Asking GitHub to re-run " + runName(w.run) + "…")
+	case w.problem != "":
+		return styleRed.Render(w.problem)
+	case w.jobs.value() == rerunAll:
+		return styleFaint.Render("Runs the same commit again.")
+	}
+	return styleFaint.Render("Runs the same commit again. Jobs that depend on a re-run job run too.")
+}
+
+func (w *rerunWindow) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	key := msg.String()
+	switch {
+	case w.sending:
+		if key == "ctrl+c" {
+			return tea.Quit
+		}
+		return nil
+	case key == "esc" || key == "ctrl+c":
+		w.v.window = nil
+		return nil
+	case key == "enter":
+		return w.start()
+	}
+	return w.fields.handleKey(msg)
+}
+
+func (w *rerunWindow) update(tea.Msg) tea.Cmd { return nil } // it has no text field
+
+// start asks GitHub to run the jobs chosen again.
+func (w *rerunWindow) start() tea.Cmd {
+	w.sending, w.problem = true, ""
+	api, repo, run, job, debug := w.v.api, w.v.repo, w.run, w.job, w.debug.checked
+	what, send := "the failed jobs", func() error { return api.RerunFailedJobs(repo, run.ID, debug) }
+	switch w.jobs.value() {
+	case rerunAll:
+		what, send = "all jobs", func() error { return api.RerunRun(repo, run.ID, debug) }
+	case rerunOne:
+		what, send = job.Name, func() error { return api.RerunJob(repo, job.ID, debug) }
+	}
+	return func() tea.Msg { return rerunMsg{window: w, what: what, err: send()} }
+}
+
+func (v *runsView) rerunDone(msg rerunMsg) tea.Cmd {
+	w := msg.window
+	w.sending = false
+	if msg.err != nil {
+		w.problem = "Can't re-run " + runName(w.run) + ": " + github.ErrorMessage(msg.err) +
+			accessNote(msg.err, "Re-running a workflow")
+		return nil
+	}
+	if v.window == window(w) {
+		v.window = nil
+	}
+	v.status = "Re-running " + msg.what + " of " + runName(w.run)
+	v.rerun = &rerunAttempt{runID: w.run.ID, attempt: w.run.RunAttempt}
+	return v.reloadRun(w.run)
+}
+
+// recheckRerun asks for the runs once more, a little later, if those that loaded after a re-run still have the attempt
+// before it.
+func (v *runsView) recheckRerun() tea.Cmd {
+	asked := v.rerun
+	v.rerun = nil
+	if asked == nil || !slices.ContainsFunc(v.runs, func(r github.WorkflowRun) bool {
+		return r.ID == asked.runID && r.RunAttempt == asked.attempt && r.Status == "completed"
+	}) {
+		return nil
+	}
+	if v.recheck <= 0 {
+		return func() tea.Msg { return recheckMsg{} }
+	}
+	return tea.Tick(v.recheck, func(time.Time) tea.Msg { return recheckMsg{} })
+}
+
+// reloadRun reloads the runs, and the jobs of run if it is still the selected one.
+func (v *runsView) reloadRun(run github.WorkflowRun) tea.Cmd {
+	cmds := []tea.Cmd{v.loadRuns()}
+	if selected, ok := v.selectedRun(); ok && selected.ID == run.ID {
+		cmds = append(cmds, v.loadJobs(selected))
+	}
+	return tea.Batch(cmds...)
+}
+
+// accessNote says what action needs when GitHub's refusal may be about access, "" for any other error.
+func accessNote(err error, action string) string {
+	if s := github.ErrorStatus(err); s != http.StatusForbidden && s != http.StatusNotFound {
+		return ""
+	}
+	return ". " + action + " needs write access to the repository's Actions (the repo scope for a classic token)"
+}

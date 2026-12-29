@@ -103,6 +103,7 @@ func Run(a *cmdutil.App, opts Options) error {
 
 		downloadDir: ".",
 		hasToken:    a.HasToken(),
+		recheck:     3 * time.Second,
 	})
 	if stopped {
 		first.status = "Stopped looking after 5,000 folders: some repositories may be missing"

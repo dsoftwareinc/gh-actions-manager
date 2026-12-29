@@ -180,11 +180,7 @@ func (v *runsView) reviewed(msg reviewedMsg) tea.Cmd {
 	v.status = map[string]string{github.StateApproved: "Approved ", github.StateRejected: "Rejected "}[msg.state] +
 		msg.environments + " for " + runName(msg.run)
 	delete(v.deployments, msg.run.ID)
-	cmds := []tea.Cmd{v.loadRuns()}
-	if run, ok := v.selectedRun(); ok && run.ID == msg.run.ID {
-		cmds = append(cmds, v.loadJobs(run))
-	}
-	return tea.Batch(cmds...)
+	return v.reloadRun(msg.run)
 }
 
 // minCommentWidth is the room the prompt keeps for the comment, giving up parts of its text for it.

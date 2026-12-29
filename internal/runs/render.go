@@ -364,8 +364,13 @@ func (v *runsView) hints() []string {
 		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", panes, "v file", "y copy URL", "t time",
 			"w wrap", "z zoom"}
 	}
-	if run, ok := v.selectedRun(); ok && run.Status == "waiting" && !v.help && v.focus != paneLog {
-		hints = slices.Insert(hints, 2, "a approve")
+	if run, ok := v.selectedRun(); ok && !v.help {
+		if failed(run.Conclusion) && (v.focus == paneRuns || v.focus == paneJobs) {
+			hints = slices.Insert(hints, 2, "ctrl+r re-run")
+		}
+		if run.Status == "waiting" && v.focus != paneLog {
+			hints = slices.Insert(hints, 2, "a approve")
+		}
 	}
 	if v.oneOfSeveral && !v.help {
 		hints = slices.Insert(hints, 3, "r repo")

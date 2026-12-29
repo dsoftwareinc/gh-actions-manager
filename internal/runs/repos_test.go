@@ -141,7 +141,7 @@ func (tr *testRepos) view() *runsView { return tr.repos[tr.shown].view }
 
 func TestRepoPicker(t *testing.T) {
 	fake := newReposAPI()
-	tr := newTestRepos(t, fake, runsViewOptions{}, 140, 30, "o/a", "o/b", "o/c", "o/gone")
+	tr := newTestRepos(t, fake, runsViewOptions{}, 160, 30, "o/a", "o/b", "o/c", "o/gone")
 	tr.repos[2].folder = "work/c-fork"
 	if n := fake.CallCount("ListRuns"); n != 4 {
 		t.Errorf("%d requests for runs, want one per repository", n)

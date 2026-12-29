@@ -2,7 +2,6 @@ package runs
 
 import (
 	"errors"
-	"net/http"
 	"path"
 	"strconv"
 	"strings"
@@ -391,11 +390,8 @@ func (v *runsView) dispatched(msg dispatchedMsg) tea.Cmd {
 	w := msg.window
 	w.sending = false
 	if msg.err != nil {
-		w.problem = "Can't start " + msg.name + ": " + github.ErrorMessage(msg.err)
-		if s := github.ErrorStatus(msg.err); s == http.StatusForbidden || s == http.StatusNotFound {
-			w.problem += ". Starting a workflow needs write access to the repository's Actions (the repo scope for a " +
-				"classic token)"
-		}
+		w.problem = "Can't start " + msg.name + ": " + github.ErrorMessage(msg.err) +
+			accessNote(msg.err, "Starting a workflow")
 		return nil
 	}
 	if v.window == window(w) {

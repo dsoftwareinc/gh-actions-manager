@@ -109,6 +109,8 @@ type runsView struct {
 	window        window            // the window over the panes, which has the keyboard, nil if none
 	startedRun    int64             // the run just started by hand, to select when it appears, 0 if none
 	startedStatus string            // what the footer said about it, until the runs have reloaded
+	rerun         *rerunAttempt     // the attempt just re-run, until the runs have reloaded, nil if none
+	recheck       time.Duration     // before the runs are asked for again, when they don't have a new attempt yet
 	seen          seenValues        // what completes the windows' text fields
 	workflowNames map[string]string // workflow ID -> its file name, else its name, for the header
 
@@ -182,6 +184,8 @@ type runsViewOptions struct {
 	// downloadDir is the folder the artifacts are downloaded into.
 	downloadDir string
 	hasToken    bool // requests carry a token, which some need even for a public repository
+	// recheck is the wait before asking for the runs once more, if they don't have the new attempt after a re-run.
+	recheck time.Duration
 }
 
 func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
@@ -207,6 +211,7 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		downloads:   newDownloads(),
 		downloadDir: opts.downloadDir,
 		hasToken:    opts.hasToken,
+		recheck:     opts.recheck,
 
 		deployments:   map[int64]deploymentsSnapshot{},
 		workflowNames: map[string]string{},
@@ -367,6 +372,10 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, msg.window.loadInputs()
 	case dispatchedMsg:
 		return v, v.dispatched(msg)
+	case rerunMsg:
+		return v, v.rerunDone(msg)
+	case recheckMsg:
+		return v, v.loadRuns()
 	case fileMsg:
 		return v, v.fileLoaded(msg)
 	case loadMsg:
@@ -422,10 +431,11 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 	}
 	v.selectStartedRun()
 	v.clampRuns()
+	recheck := v.recheckRerun()
 	if v.hidden {
-		return nil
+		return recheck
 	}
-	return v.followRuns()
+	return tea.Batch(recheck, v.followRuns())
 }
 
 // followRuns shows the jobs of the selected run once the runs have loaded, reloading them if they may have changed.
@@ -728,6 +738,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.copyRunURL()
 	case "a":
 		return v.startApproval()
+	case "ctrl+r":
+		return v.openRerun()
 	}
 	switch v.focus {
 	case paneRuns:

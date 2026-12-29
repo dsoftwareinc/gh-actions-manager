@@ -118,3 +118,20 @@ func TestHintsFit(t *testing.T) {
 		}
 	}
 }
+
+func TestHintsOfTheRun(t *testing.T) {
+	const rerun = "ctrl+r re-run"
+	tv := newTestView(t, newTestRunsAPI(), 200, 30) // on the failed run
+	for key, want := range map[string]bool{"1": true, "2": true, "3": false} {
+		tv.press(key)
+		if got := strings.Contains(footer(tv), rerun); got != want {
+			t.Errorf("failed run, pane %s: footer %q", key, footer(tv))
+		}
+	}
+	fake := newTestRunsAPI()
+	fake.Runs["owner/repo"][0].Conclusion = "success"
+	tv = newTestView(t, fake, 200, 30)
+	if strings.Contains(footer(tv), rerun) {
+		t.Errorf("successful run: footer %q", footer(tv))
+	}
+}
