@@ -15,6 +15,7 @@ func TestListWorkflowsLocal(t *testing.T) {
 	root := newLocalRepo(t)
 	writeFile(t, filepath.Join(root, ".github", "workflows", "no-name.yml"), "on: [push]\njobs: {}\n")
 	writeFile(t, filepath.Join(root, ".github", "workflows", "broken.yml"), "jobs: [")
+	writeFile(t, filepath.Join(root, "action.yml"), compositeAction("Root"))
 	res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-workflows")
 	if res.err != nil {
 		t.Fatal(res.err)
@@ -256,17 +257,26 @@ func TestUpdateActionsCheckFailsWhenItCantCheckEverything(t *testing.T) {
 	writeFile(t, filepath.Join(withBroken, ".github", "workflows", "broken.yml"), "jobs: [")
 	onlyBroken := t.TempDir()
 	writeFile(t, filepath.Join(onlyBroken, ".github", "workflows", "broken.yml"), "jobs: [")
+	brokenAction := newLocal(t, map[string]string{
+		".github/workflows/ci.yml": usingWorkflow("./a"), "a/action.yml": "runs: ["}).root
+	bothBroken := newLocal(t, map[string]string{".github/workflows/ci.yml": usingWorkflow("./a"),
+		"a/action.yml": "runs: [", ".github/workflows/broken.yml": "jobs: ["}).root
+	missingAction := newLocal(t, map[string]string{".github/workflows/ci.yml": usingWorkflow("./missing")}).root
 	for _, tt := range []struct {
 		name, root, wantErr string
 	}{
 		{name: "a broken workflow", root: withBroken, wantErr: "1 workflow could not be checked"},
 		{name: "only a broken workflow", root: onlyBroken, wantErr: "1 workflow could not be checked"},
 		{name: "no workflows", root: t.TempDir(), wantErr: "no workflows found"},
+		{name: "a broken action", root: brokenAction, wantErr: "1 file could not be checked"},
+		{name: "a broken action and a broken workflow", root: bothBroken, wantErr: "2 files could not be checked"},
+		{name: "a missing action", root: missingAction},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// Every action that can be checked is up to date.
 			res := runCmd(t, releasesAPI("v3.5.0", "v4.0.0"), "token", "--repo", tt.root, "update-actions", "--check")
-			if res.err == nil || !strings.Contains(res.err.Error(), tt.wantErr) {
+			if tt.wantErr == "" && res.err != nil ||
+				tt.wantErr != "" && (res.err == nil || !strings.Contains(res.err.Error(), tt.wantErr)) {
 				t.Errorf("with --check, got error %v, want %q", res.err, tt.wantErr)
 			}
 			res = runCmd(t, releasesAPI("v3.5.0", "v4.0.0"), "token", "--repo", tt.root, "update-actions")
@@ -350,9 +360,15 @@ func TestUpdateActionsReusableWorkflow(t *testing.T) {
 func TestOutputDropsEscapeSequences(t *testing.T) {
 	api := githubtest.NewFake()
 	api.AddFile("owner/repo", ".github/workflows/ci.yml",
-		"name: \"C\\e]0;title\\aI\\e[2J\\r\"\njobs: {a: {steps: [{uses: \"x/\\e[2Jy@v1\"}]}}\n")
+		"name: \"C\\e]0;title\\aI\\e[2J\\r\"\njobs: {a: {steps: [{uses: \"x/\\e[2Jy@v1\"}, "+
+			"{uses: \"./a\\e[2J\"}, {uses: \"./missing\\e[2J\"}, {uses: \"./../out\\e[2J\"}, {uses: \"./broken\\e[2J\"}]}}\n")
+	api.AddFile("owner/repo", "a\x1b[2J/action.yml", "name: \"A\\e[2J\"\nruns: {using: composite, "+
+		"steps: [{uses: \"x/\\e[2Jz@v1\"}, {uses: \"actions/checkout@v1\"}]}\n")
+	api.AddFile("owner/repo", "broken\x1b[2J/action.yml", "runs: [")
+	api.AddRelease("actions/checkout", "v4.0.0", now)
 	t.Chdir(t.TempDir())
-	for _, args := range [][]string{{"list-workflows"}, {"list-actions", "ci.yml"}, {"update-actions"}} {
+	for _, args := range [][]string{{"list-workflows"}, {"list-actions", "ci.yml"}, {"update-actions"},
+		{"update-actions", "-u"}} {
 		res := runCmd(t, api, "token", append([]string{"--repo", "owner/repo"}, args...)...)
 		if res.err != nil {
 			t.Fatal(res.err)

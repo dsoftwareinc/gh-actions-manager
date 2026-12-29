@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -37,7 +38,8 @@ type actionJSON struct {
 
 func addUpdateFlags(cmd *cobra.Command, opts *updateOptions) {
 	cmd.Flags().BoolVarP(&opts.update, "update", "u", false,
-		"Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)")
+		"Update actions in workflows and in the repository's own actions (remote repos: commit the changes, "+
+			"local repos: rewrite the files)")
 	cmd.Flags().BoolVar(&opts.check, "check", false,
 		"Exit with status 1 if any updates are available, without writing changes")
 	cmd.MarkFlagsMutuallyExclusive("check", "update")
@@ -198,26 +200,33 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 	if err != nil {
 		return err
 	}
-	workflows, skipped, err := loadWorkflows(a, repo)
+	workflows, skippedWorkflows, err := loadWorkflows(a, repo)
 	if err != nil {
 		return err
 	}
-	if len(workflows) == 0 {
+	actions, skippedActions, err := loadActions(a, repo, workflows)
+	if err != nil {
+		return err
+	}
+	a.Log.Infof("Found %d workflows in %s", len(workflows), repo)
+	a.Log.Infof("Found %d composite actions of its own", len(actions))
+	files := slices.Concat(workflows, actions)
+	skipped := skippedError(skippedWorkflows, skippedActions)
+	if len(files) == 0 {
 		if opts.check {
-			if skipped > 0 {
-				return skippedError(skipped)
+			if skipped != nil {
+				return skipped
 			}
 			return fmt.Errorf("no workflows found in %s", repo)
 		}
 		fmt.Fprintf(a.Stderr, "No workflows found in %s\n", repo)
 		return nil
 	}
-	a.Log.Infof("Found %d workflows in %s", len(workflows), repo)
 
 	var refs, names []string
 	seenRefs, seenNames := make(map[string]bool), make(map[string]bool)
-	for _, wf := range workflows {
-		for _, u := range wf.Uses {
+	for _, f := range files {
+		for _, u := range f.Uses {
 			if !isVersionedAction(u) || seenRefs[u] {
 				continue
 			}
@@ -229,7 +238,7 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 			}
 		}
 	}
-	a.Log.Infof("Found %d actions in workflows: %s", len(names), strings.Join(names, ", "))
+	a.Log.Infof("Found %d actions in use: %s", len(names), strings.Join(names, ", "))
 
 	gh, err := a.GitHub()
 	if err != nil {
@@ -241,10 +250,10 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 		return err
 	}
 
-	versions := make(map[string][]actionVersion, len(workflows))
+	versions := make(map[string][]actionVersion, len(files))
 	hasUpdates := false
-	for _, wf := range workflows {
-		for _, u := range wf.Uses {
+	for _, f := range files {
+		for _, u := range f.Uses {
 			if !isVersionedAction(u) {
 				continue
 			}
@@ -252,37 +261,40 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 			if err != nil {
 				return err
 			}
-			versions[wf.Path] = append(versions[wf.Path], v)
+			versions[f.Path] = append(versions[f.Path], v)
 			hasUpdates = hasUpdates || v.Latest != ""
 		}
 	}
-	printVersions(a, workflows, versions)
+	printVersions(a, files, versions)
 
 	if opts.check && hasUpdates {
 		return errors.New("action updates are available")
 	}
-	if opts.check && skipped > 0 {
-		return skippedError(skipped)
+	if opts.check && skipped != nil {
+		return skipped
 	}
 	if !opts.update {
 		return nil
 	}
 	updated := 0
-	for _, wf := range workflows {
-		newContent := []byte(applyUpdates(string(wf.Content), versions[wf.Path]))
-		if bytes.Equal(newContent, wf.Content) {
+	for _, f := range files {
+		newContent := []byte(applyUpdates(string(f.Content), versions[f.Path]))
+		if bytes.Equal(newContent, f.Content) {
 			continue
 		}
-		if err := repo.WriteFile(wf.Path, newContent, opts.commitMsg); err != nil {
-			return fmt.Errorf("updating %s: %w", wf.Path, err)
+		if err := repo.WriteFile(f.Path, newContent, opts.commitMsg); err != nil {
+			return fmt.Errorf("updating %s: %w", f.Path, err)
 		}
 		updated++
-		if repo.IsRemote() {
-			msg := fmt.Sprintf("Committed changes to workflow in %s:%s", repo, wf.Path)
-			fmt.Fprintln(a.Stdout, a.Color.Style(msg, cmdutil.Cyan))
-		} else {
-			fmt.Fprintln(a.Stdout, a.Color.Style("Updated workflow in "+wf.Path, cmdutil.Cyan))
+		what := "workflow in "
+		if f.Action {
+			what = ""
 		}
+		msg := "Updated " + what + f.Path
+		if repo.IsRemote() {
+			msg = fmt.Sprintf("Committed changes to %s%s:%s", what, repo, f.Path)
+		}
+		fmt.Fprintln(a.Stdout, a.Color.Style(cmdutil.Printable(msg), cmdutil.Cyan))
 	}
 	if updated == 0 {
 		fmt.Fprintln(a.Stdout, "All actions are up to date, nothing to update")
@@ -290,15 +302,22 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 	return nil
 }
 
-// skippedError is the error of --check when it finds no update, but had to skip workflows.
-func skippedError(skipped int) error {
-	if skipped == 1 {
-		return errors.New("1 workflow could not be checked")
+// skippedError is the error of --check when it finds no update, but had to skip files; nil if it didn't.
+func skippedError(workflows, actions int) error {
+	n, what := workflows+actions, "workflow"
+	if actions > 0 {
+		what = "file"
 	}
-	return fmt.Errorf("%d workflows could not be checked", skipped)
+	switch n {
+	case 0:
+		return nil
+	case 1:
+		return fmt.Errorf("1 %s could not be checked", what)
+	}
+	return fmt.Errorf("%d %ss could not be checked", n, what)
 }
 
-func printVersions(a *cmdutil.App, workflows []usesFile, versions map[string][]actionVersion) {
+func printVersions(a *cmdutil.App, files []usesFile, versions map[string][]actionVersion) {
 	nameWidth, versionWidth := 0, 0
 	for _, actions := range versions {
 		for _, v := range actions {
@@ -306,11 +325,11 @@ func printVersions(a *cmdutil.App, workflows []usesFile, versions map[string][]a
 			versionWidth = max(versionWidth, len(v.Current))
 		}
 	}
-	for _, wf := range workflows {
-		path, name := cmdutil.Printable(wf.Path), cmdutil.Printable(wf.Name)
+	for _, f := range files {
+		path, name := cmdutil.Printable(f.Path), cmdutil.Printable(f.Name)
 		fmt.Fprintln(a.Stdout, a.Color.Style(path+" (", cmdutil.BrightBlue)+a.Color.Style(name, cmdutil.BrightCyan)+
 			a.Color.Style("):", cmdutil.BrightBlue))
-		for _, v := range versions[wf.Path] {
+		for _, v := range versions[f.Path] {
 			line := cmdutil.Printable(fmt.Sprintf("%-*s %*s", nameWidth+5, v.Name, versionWidth+2, v.Current))
 			if v.Latest != "" {
 				color := cmdutil.Cyan
