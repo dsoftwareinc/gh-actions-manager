@@ -199,13 +199,25 @@ func (r *restAPI) GetFileAt(repo, path, ref string) ([]byte, error) {
 }
 
 func (r *restAPI) getFile(repo, path, query string) ([]byte, string, error) {
+	var raw json.RawMessage
+	if err := r.client.Do(http.MethodGet, repoPath(repo)+"/contents/"+escapePath(path)+query, nil, &raw); err != nil {
+		return nil, "", wrapNotFound(err, http.StatusNotFound)
+	}
+	if bytes.HasPrefix(raw, []byte("[")) {
+		return nil, "", fmt.Errorf("%s is a folder: %w", path, ErrNotFound)
+	}
 	var resp struct {
+		Type     string `json:"type"`
 		Content  string `json:"content"`
 		Encoding string `json:"encoding"`
 		SHA      string `json:"sha"`
 	}
-	if err := r.client.Do(http.MethodGet, repoPath(repo)+"/contents/"+escapePath(path)+query, nil, &resp); err != nil {
-		return nil, "", wrapNotFound(err, http.StatusNotFound)
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return nil, "", fmt.Errorf("%s: %w", path, err)
+	}
+	// GitHub returns the target of a link to a file of the repository, so this one leads elsewhere.
+	if resp.Type == "symlink" || resp.Type == "submodule" {
+		return nil, "", fmt.Errorf("%s is a %s: %w", path, resp.Type, ErrNotFound)
 	}
 	if resp.Encoding != "base64" {
 		return nil, "", fmt.Errorf("%s: unsupported content encoding %q", path, resp.Encoding)

@@ -589,3 +589,21 @@ func TestNewWithoutTokenAsksTheHost(t *testing.T) {
 		}
 	}
 }
+
+func TestRESTGetFileOfWhatIsNoFile(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/contents/folder":
+			writeJSON(w, http.StatusOK, []map[string]string{{"type": "file", "path": "folder/a"}})
+		case "/repos/owner/repo/contents/link": // to what isn't in the repository: GitHub follows the others
+			writeJSON(w, http.StatusOK, map[string]string{"type": "symlink", "target": "/etc/passwd"})
+		default:
+			writeJSON(w, http.StatusOK, map[string]string{"type": "submodule", "sha": shaA})
+		}
+	})
+	for _, p := range []string{"folder", "link", "submodule"} {
+		if _, _, err := a.GetFile("owner/repo", p); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: err = %v, want ErrNotFound", p, err)
+		}
+	}
+}

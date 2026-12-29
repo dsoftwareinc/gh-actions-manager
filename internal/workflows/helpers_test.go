@@ -97,3 +97,45 @@ func runCmd(t *testing.T, api *githubtest.Fake, resolvedToken string, args ...st
 	res.stdout, res.stderr = stdout.String(), stderr.String()
 	return res
 }
+
+// compositeAction returns the file of a composite action whose steps use these.
+func compositeAction(name string, uses ...string) string {
+	content := "runs:\n  using: composite\n  steps:\n    - run: echo hello\n      shell: bash\n"
+	if name != "" {
+		content = "name: " + name + "\n" + content
+	}
+	for _, u := range uses {
+		content += "    - uses: " + u + "\n"
+	}
+	return content
+}
+
+const javaScriptAction = "name: Script\nruns:\n  using: node24\n  main: index.js\n"
+
+// newLocal returns a local repository with these files, path -> content.
+func newLocal(t *testing.T, files map[string]string) localRepo {
+	t.Helper()
+	root := t.TempDir()
+	mustMkdir(t, filepath.Join(root, ".git"))
+	for p, content := range files {
+		writeFile(t, filepath.Join(root, filepath.FromSlash(p)), content)
+	}
+	return localRepo{root: root}
+}
+
+// newRemote returns a remote repository, owner/repo, with these files, and its API.
+func newRemote(files map[string]string) (*remoteRepo, *githubtest.Fake) {
+	api := githubtest.NewFake()
+	for p, content := range files {
+		api.AddFile("owner/repo", p, content)
+	}
+	return &remoteRepo{name: "owner/repo", api: api, shas: map[string]string{}}, api
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	mustMkdir(t, filepath.Dir(link))
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("no symbolic links here:", err)
+	}
+}

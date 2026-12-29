@@ -17,8 +17,14 @@ import (
 
 const workflowsDir = ".github/workflows"
 
-// repository is where workflow files are read from and written to: a local clone or a remote GitHub repository.
-// Workflow paths are slash-separated and relative to the repository root.
+// actionFiles are the names of an action's file. GitHub takes the first there is.
+var actionFiles = []string{"action.yml", "action.yaml"}
+
+// errOutsideRepo is the error of reading an action that isn't in the repository.
+var errOutsideRepo = errors.New("outside the repository")
+
+// repository is where workflows and actions are read from and written to: a local clone or a remote GitHub repository.
+// Their paths are slash-separated and relative to the repository root.
 type repository interface {
 	String() string
 	IsRemote() bool
@@ -26,6 +32,9 @@ type repository interface {
 	// ReadFile returns the content of a file, or an error wrapping fs.ErrNotExist if there is none.
 	ReadFile(path string) ([]byte, error)
 	WriteFile(path string, content []byte, commitMsg string) error
+	// ReadAction returns the path and the content of the file of the action in dir. The error wraps fs.ErrNotExist if
+	// there is none, and errOutsideRepo if dir or a symbolic link leaves the repository, whose files are never read.
+	ReadAction(dir string) (p string, content []byte, err error)
 	// ResolveWorkflow turns a workflow given on the command line (a path or a bare file name) into a path.
 	ResolveWorkflow(arg string) string
 }
@@ -112,6 +121,35 @@ func (r localRepo) WriteFile(p string, content []byte, _ string) error {
 	return os.WriteFile(file, content, info.Mode().Perm())
 }
 
+func (r localRepo) ReadAction(dir string) (string, []byte, error) {
+	if !filepath.IsLocal(filepath.FromSlash(dir)) {
+		return "", nil, fmt.Errorf("%s: %w", dir, errOutsideRepo)
+	}
+	root, err := filepath.EvalSymlinks(r.root)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, name := range actionFiles {
+		file, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(dir), name))
+		if errors.Is(err, fs.ErrPermission) {
+			return "", nil, err
+		}
+		if err != nil {
+			continue // also a dir that is a file, or a link to itself
+		}
+		rel, err := filepath.Rel(root, file)
+		if err != nil || !filepath.IsLocal(rel) {
+			return "", nil, fmt.Errorf("%s: %w", path.Join(dir, name), errOutsideRepo)
+		}
+		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		content, err := os.ReadFile(file)
+		return filepath.ToSlash(rel), content, err
+	}
+	return "", nil, fmt.Errorf("action %s in %s: %w", dir, r, fs.ErrNotExist)
+}
+
 // ResolveWorkflow looks for arg relative to the current directory, then to the repository root, then in
 // .github/workflows.
 func (r localRepo) ResolveWorkflow(arg string) string {
@@ -188,6 +226,21 @@ func (r *remoteRepo) WriteFile(p string, content []byte, commitMsg string) error
 		r.mu.Unlock()
 	}
 	return r.api.PutFile(r.name, p, commitMsg, content, sha)
+}
+
+func (r *remoteRepo) ReadAction(dir string) (string, []byte, error) {
+	if !filepath.IsLocal(filepath.FromSlash(dir)) {
+		return "", nil, fmt.Errorf("%s: %w", dir, errOutsideRepo)
+	}
+	for _, name := range actionFiles {
+		p := path.Join(dir, name)
+		content, err := r.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		return p, content, err
+	}
+	return "", nil, fmt.Errorf("action %s in %s: %w", dir, r, fs.ErrNotExist)
 }
 
 func (r *remoteRepo) ResolveWorkflow(arg string) string {

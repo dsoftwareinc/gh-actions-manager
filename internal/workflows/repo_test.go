@@ -254,3 +254,76 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(m.Run())
 }
+
+func TestReadAction(t *testing.T) {
+	files := map[string]string{
+		"both/action.yml": "yml", "both/action.yaml": "yaml", "yaml/action.yaml": "yaml only", "action.yml": "root",
+		"none/README.md": "",
+	}
+	local := newLocal(t, files)
+	remote, api := newRemote(files)
+	check := func(t *testing.T, repo repository, dir, wantPath, wantContent string) {
+		t.Helper()
+		p, content, err := repo.ReadAction(dir)
+		if err != nil || p != wantPath || string(content) != wantContent {
+			t.Errorf("ReadAction(%q) = %q, %q, %v; want %q, %q", dir, p, content, err, wantPath, wantContent)
+		}
+	}
+	checkErr := func(t *testing.T, repo repository, dir string, want error) {
+		t.Helper()
+		if p, _, err := repo.ReadAction(dir); !errors.Is(err, want) {
+			t.Errorf("ReadAction(%q) = %q, %v; want %v", dir, p, err, want)
+		}
+	}
+	for name, repo := range map[string]repository{"local": local, "remote": remote} {
+		t.Run(name, func(t *testing.T) {
+			check(t, repo, "both", "both/action.yml", "yml")
+			check(t, repo, "yaml", "yaml/action.yaml", "yaml only")
+			check(t, repo, ".", "action.yml", "root")
+			checkErr(t, repo, "none", fs.ErrNotExist)
+			checkErr(t, repo, "missing", fs.ErrNotExist)
+			calls := api.CallCount("GetFile")
+			checkErr(t, repo, "../x", errOutsideRepo)
+			checkErr(t, repo, "/etc", errOutsideRepo)
+			if api.CallCount("GetFile") != calls {
+				t.Error("a path outside the repository was requested")
+			}
+		})
+	}
+
+	t.Run("remote commit", func(t *testing.T) {
+		check(t, remote, "both", "both/action.yml", "yml")
+		if err := remote.WriteFile("both/action.yml", []byte("new"), "message"); err != nil {
+			t.Fatal(err)
+		}
+		want := githubtest.FilePut{Repo: "owner/repo", Path: "both/action.yml", Message: "message", Content: "new",
+			SHA: "sha-of-both/action.yml"}
+		if !slices.Equal(api.Puts, []githubtest.FilePut{want}) {
+			t.Errorf("commits %+v", api.Puts)
+		}
+	})
+
+	t.Run("links", func(t *testing.T) {
+		outside := t.TempDir()
+		writeFile(t, filepath.Join(outside, "action.yml"), "outside")
+		in := func(p string) string { return filepath.Join(local.root, filepath.FromSlash(p)) }
+		symlink(t, outside, in("link-out"))
+		symlink(t, filepath.Join(outside, "action.yml"), in("file-link-out/action.yml"))
+		symlink(t, in("both"), in("link-in"))
+		symlink(t, in("loop"), in("loop"))
+		checkErr(t, local, "link-out", errOutsideRepo)
+		checkErr(t, local, "file-link-out", errOutsideRepo)
+		check(t, local, "link-in", "both/action.yml", "yml")
+		checkErr(t, local, "loop", fs.ErrNotExist)
+
+		root := filepath.Join(t.TempDir(), "root")
+		symlink(t, local.root, root)
+		check(t, localRepo{root: root}, "both", "both/action.yml", "yml")
+	})
+
+	t.Run("not files", func(t *testing.T) {
+		mustMkdir(t, filepath.Join(local.root, "folder", "action.yml"))
+		checkErr(t, local, "folder", fs.ErrNotExist)
+		checkErr(t, local, "both/action.yml", fs.ErrNotExist)
+	})
+}

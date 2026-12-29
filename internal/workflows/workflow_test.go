@@ -145,3 +145,59 @@ func TestApplyUpdatesSHAPin(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAction(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		wantName      string
+		wantUses      []string
+		composite     bool
+		wantErr       bool
+	}{
+		{"composite", compositeAction("Set up", "actions/setup-go@v6", "actions/setup-go@v6", "./other"),
+			"Set up", []string{"actions/setup-go@v6", "./other"}, true, false},
+		{"JavaScript", javaScriptAction, "Script", nil, false, false},
+		{"Docker", "runs:\n  using: docker\n  image: Dockerfile\n", "", nil, false, false},
+		{"steps that aren't a composite action's", "runs:\n  using: node24\n  steps: none\n", "", nil, false, false},
+		{"empty", "", "", nil, false, false},
+		{"not YAML", "runs: [", "", nil, false, true},
+		{"not a list of steps", "runs:\n  using: composite\n  steps: none\n", "", nil, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			name, uses, composite, err := parseAction([]byte(tc.content))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v", err)
+			}
+			if err == nil && (name != tc.wantName || !slices.Equal(uses, tc.wantUses) || composite != tc.composite) {
+				t.Errorf("got %q, %q, %v", name, uses, composite)
+			}
+		})
+	}
+}
+
+func TestIsActionFile(t *testing.T) {
+	for p, want := range map[string]bool{
+		"action.yml": true, ".github/actions/a/action.yaml": true, ".github/workflows/a/action.yml": true,
+		".github/workflows/action.yml": false, "a/actions.yml": false, "a/action.json": false, "my-action.yml": false,
+	} {
+		if got := isActionFile(p); got != want {
+			t.Errorf("isActionFile(%q) = %v", p, got)
+		}
+	}
+}
+
+func TestLocalActionDir(t *testing.T) {
+	for uses, want := range map[string]string{
+		"./": ".", "./.github/actions/a/": ".github/actions/a", "./a/../b": "b", "./../x": "../x", ".//etc": "/etc",
+		"./.github/workflows/a": ".github/workflows/a",
+	} {
+		if got, ok := localActionDir(uses); !ok || got != want {
+			t.Errorf("localActionDir(%q) = %q, %v; want %q", uses, got, ok, want)
+		}
+	}
+	for _, uses := range []string{"./.github/workflows/x.yml", "actions/checkout@v7", "docker://alpine", "../x", ""} {
+		if got, ok := localActionDir(uses); ok {
+			t.Errorf("localActionDir(%q) = %q, want none", uses, got)
+		}
+	}
+}
