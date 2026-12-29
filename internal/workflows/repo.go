@@ -38,7 +38,8 @@ type repository interface {
 	ReadFile(path string) ([]byte, error)
 	WriteFile(path string, content []byte, commitMsg string) error
 	// ReadAction returns the path and the content of the file of the action in dir. The error wraps fs.ErrNotExist if
-	// there is none, and errOutsideRepo if dir or a symbolic link leaves the repository, whose files are never read.
+	// there is none, and errOutsideRepo if dir or a symbolic link leaves the repository, also for a submodule or
+	// another clone inside it.
 	ReadAction(dir string) (p string, content []byte, err error)
 	// ActionPaths returns the paths of all the files that define an action, sorted, without symbolic links. truncated is
 	// set if some may be missing, as GitHub cut the list of a remote repository's files short.
@@ -151,7 +152,7 @@ func (r localRepo) ReadAction(dir string) (string, []byte, error) {
 			continue // also a dir that is a file, or a link to itself
 		}
 		rel, err := filepath.Rel(root, file)
-		if err != nil || !filepath.IsLocal(rel) {
+		if err != nil || !filepath.IsLocal(rel) || inNestedRepo(root, filepath.Dir(rel)) {
 			return "", nil, fmt.Errorf("%s: %w", path.Join(dir, name), errOutsideRepo)
 		}
 		if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
@@ -161,6 +162,17 @@ func (r localRepo) ReadAction(dir string) (string, []byte, error) {
 		return filepath.ToSlash(rel), content, err
 	}
 	return "", nil, fmt.Errorf("action %s in %s: %w", dir, r, fs.ErrNotExist)
+}
+
+// inNestedRepo reports whether dir, relative to root, is in a git repository inside the one at root: a submodule, or
+// another clone.
+func inNestedRepo(root, dir string) bool {
+	for ; dir != "."; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(root, dir, ".git")); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // ActionPaths looks among the files that git tracks and the new ones it doesn't ignore.
@@ -310,11 +322,13 @@ func (r *remoteRepo) ActionPaths() ([]string, bool, error) {
 }
 
 func (r *remoteRepo) ResolveWorkflow(arg string) string {
-	p := strings.TrimPrefix(filepath.ToSlash(arg), "./")
-	if p == "" || p == "." {
+	p, prefixed := strings.CutPrefix(filepath.ToSlash(arg), "./")
+	switch {
+	case p == "" || p == ".":
 		return "."
-	}
-	if !strings.Contains(p, "/") {
+	case prefixed && (isActionFile(p) || !isYAMLFile(p)): // as workflows name an action
+		return p
+	case !strings.Contains(p, "/"):
 		return path.Join(workflowsDir, p)
 	}
 	return p

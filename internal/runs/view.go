@@ -112,7 +112,7 @@ type runsView struct {
 	window        window            // the window over the panes, which has the keyboard, nil if none
 	startedRun    int64             // the run just started by hand, to select when it appears, 0 if none
 	startedStatus string            // what the footer said about it, until the runs have reloaded
-	rerun         *rerunAttempt     // the attempt just re-run, until the runs have reloaded, nil if none
+	rerun         *rerunAttempt     // the attempt just re-run, until the runs and jobs have reloaded, nil if none
 	recheck       time.Duration     // before the runs are asked for again, when they don't have a new attempt yet
 	seen          seenValues        // what completes the windows' text fields
 	workflowNames map[string]string // workflow ID -> its file name, else its name, for the header
@@ -381,7 +381,7 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case cancelledMsg:
 		return v, v.cancelDone(msg)
 	case recheckMsg:
-		return v, v.loadRuns()
+		return v, v.reloadRun(msg.run)
 	case fileMsg:
 		return v, v.fileLoaded(msg)
 	case loadMsg:
@@ -437,7 +437,7 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 	}
 	v.selectStartedRun()
 	v.clampRuns()
-	recheck := v.recheckRerun()
+	recheck := v.rerunReloaded(true, false)
 	if v.hidden {
 		return recheck
 	}
@@ -464,7 +464,7 @@ func (v *runsView) followRuns() tea.Cmd {
 	return v.loadJobs(run)
 }
 
-func (v *runsView) jobsLoaded_(msg jobsMsg) tea.Cmd {
+func (v *runsView) jobsLoaded_(msg jobsMsg) (cmd tea.Cmd) {
 	if msg.from > 1 {
 		return v.moreJobsLoaded(msg)
 	}
@@ -476,6 +476,7 @@ func (v *runsView) jobsLoaded_(msg jobsMsg) tea.Cmd {
 		return nil
 	}
 	v.jobsLoading = false
+	defer func() { cmd = tea.Batch(cmd, v.rerunReloaded(false, true)) }()
 	if msg.err != nil {
 		v.jobsErr = msg.err
 		return nil

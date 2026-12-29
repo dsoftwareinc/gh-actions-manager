@@ -1,11 +1,13 @@
 package runs
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
 
@@ -280,5 +282,68 @@ func TestWindowNoticeKeepsItsStyleWhenItWraps(t *testing.T) {
 	}
 	if !found {
 		t.Error("the notice doesn't wrap where expected")
+	}
+}
+
+func TestRerunRechecksTheJobs(t *testing.T) {
+	fake := newTestRunsAPI()
+	tv := newRerunView(t, fake)
+	tv.press("ctrl+r")
+	lint, test := secondAttempt()
+	old := fake.Jobs[1]
+	startAttempt(fake, old...) // the new attempt is listed before its jobs
+	_, send := tv.Update(keyMsg("enter"))
+	runs, jobs := fake.CallCount("ListRuns"), fake.CallCount("ListJobs")
+	_, reload := tv.Update(send())
+	var next []tea.Cmd
+	for _, cmd := range reload().(tea.BatchMsg) {
+		msg := cmd()
+		if batch, ok := msg.(tea.BatchMsg); ok { // the jobs, with their artifacts and deployments
+			for _, c := range batch {
+				if c != nil {
+					_, more := tv.Update(c())
+					next = append(next, more)
+				}
+			}
+			continue
+		}
+		_, more := tv.Update(msg)
+		next = append(next, more)
+	}
+	fake.Jobs[1] = []github.Job{lint, test}
+	for _, cmd := range next {
+		tv.run(cmd)
+	}
+	if id, _ := tv.selectedJobAndStep(); id != 17 {
+		t.Errorf("job %d selected, want the new attempt's test", id)
+	}
+	if fake.CallCount("ListRuns")-runs > 2 || fake.CallCount("ListJobs")-jobs > 3 {
+		t.Errorf("%d requests for the runs, %d for the jobs", fake.CallCount("ListRuns")-runs,
+			fake.CallCount("ListJobs")-jobs)
+	}
+}
+
+func TestRerunRechecksAfterAFailedJobsRequest(t *testing.T) {
+	tv := newRerunView(t, newTestRunsAPI())
+	run, _ := tv.selectedRun()
+	tv.press("ctrl+r")
+	tv.Update(rerunMsg{window: tv.window.(*rerunWindow), what: "all jobs"})
+	if _, cmd := tv.Update(jobsMsg{runID: run.ID, err: errors.New("bad gateway")}); cmd != nil {
+		t.Errorf("a recheck before the runs have loaded: %v", cmd())
+	}
+	if cmd := tv.rerunReloaded(true, false); cmd == nil {
+		t.Error("no recheck after the jobs failed to load")
+	}
+}
+
+func TestRerunHiddenByTheFilter(t *testing.T) {
+	fake := newTestRunsAPI()
+	opts := runsViewOptions{limit: 50, hasToken: true, filter: github.RunFilter{Status: "failure"}}
+	tv := newTestViewWith(t, fake, opts, 140, 30)
+	tv.press("ctrl+r")
+	fake.Runs["owner/repo"] = testRuns()[1:]
+	tv.press("enter")
+	if got := footer(tv); got != "Re-running the failed jobs of CI #12: the filter may hide its run" {
+		t.Errorf("footer %q", got)
 	}
 }

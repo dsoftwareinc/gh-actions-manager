@@ -239,6 +239,11 @@ func TestRemoteResolveWorkflow(t *testing.T) {
 		"ci.yml":                     ".github/workflows/ci.yml",
 		".github/workflows/ci.yml":   ".github/workflows/ci.yml",
 		"./.github/workflows/ci.yml": ".github/workflows/ci.yml",
+		"./ci.yml":                   ".github/workflows/ci.yml",
+		"./setup":                    "setup",
+		"./action.yml":               "action.yml",
+		"setup/":                     "setup/",
+		"./":                         ".",
 	}
 	for arg, want := range tests {
 		if got := repo.ResolveWorkflow(arg); got != want {
@@ -319,6 +324,16 @@ func TestReadAction(t *testing.T) {
 		root := filepath.Join(t.TempDir(), "root")
 		symlink(t, local.root, root)
 		check(t, localRepo{root: root}, "both", "both/action.yml", "yml")
+	})
+
+	t.Run("other repositories", func(t *testing.T) {
+		in := func(p string) string { return filepath.Join(local.root, filepath.FromSlash(p)) }
+		writeFile(t, in("submodule/.git"), "gitdir: ../.git/modules/submodule\n")
+		writeFile(t, in("submodule/setup/action.yml"), "")
+		mustMkdir(t, in("clone/.git"))
+		writeFile(t, in("clone/action.yml"), "")
+		checkErr(t, local, "submodule/setup", errOutsideRepo)
+		checkErr(t, local, "clone", errOutsideRepo)
 	})
 
 	t.Run("not files", func(t *testing.T) {

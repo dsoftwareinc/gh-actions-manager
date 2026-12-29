@@ -52,7 +52,7 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   - `repo.go`: the `repository` interface with two implementations. `localRepo` reads/writes files under the git root
     found by walking up from `--repo`; `remoteRepo` (`--repo OWNER/REPO`) goes through the API and commits each
     updated file. Paths are always slash-separated and relative to the repo root. `ReadAction` finds the file of an
-    action in a folder, and refuses what leaves the repository, also through a symbolic link.
+    action in a folder, and refuses what leaves the repository, also through a symbolic link or into a submodule.
   - `actions.go`: `loadActions` follows the workflows' `uses: ./path` references, and those of the composite actions it
     finds, and looks at the root. Those actions are `usesFile`s, as workflows are, and share the rest of the way.
     `--all-actions` adds the others (`loadOtherActions`), from `ActionPaths`: `git ls-files` for a local clone, and one

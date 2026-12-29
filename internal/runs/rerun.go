@@ -31,8 +31,10 @@ const (
 
 // rerunAttempt is an attempt of a run that GitHub agreed to run again.
 type rerunAttempt struct {
-	runID   int64
-	attempt int
+	run            github.WorkflowRun // as it was
+	jobs           map[int64]bool     // the IDs of its jobs
+	status         string             // what the footer said about it
+	runsIn, jobsIn bool               // the runs, and the jobs, have loaded since
 }
 
 type (
@@ -41,8 +43,9 @@ type (
 		what   string // the jobs that run again
 		err    error
 	}
-	// recheckMsg asks for the runs once more, as the last answer still had the attempt before a re-run.
-	recheckMsg struct{}
+	// recheckMsg asks for the runs and the jobs of run once more, as the last answers still had the attempt before its
+	// re-run.
+	recheckMsg struct{ run github.WorkflowRun }
 )
 
 func (v *runsView) openRerun() tea.Cmd {
@@ -153,24 +156,40 @@ func (v *runsView) rerunDone(msg rerunMsg) tea.Cmd {
 		v.window = nil
 	}
 	v.status = "Re-running " + msg.what + " of " + runName(w.run)
-	v.rerun = &rerunAttempt{runID: w.run.ID, attempt: w.run.RunAttempt}
+	v.rerun = &rerunAttempt{run: w.run, jobs: map[int64]bool{}, status: v.status}
+	for _, j := range v.jobsCache[w.run.ID].jobs {
+		v.rerun.jobs[j.ID] = true
+	}
 	return v.reloadRun(w.run)
 }
 
-// recheckRerun asks for the runs once more, a little later, if those that loaded after a re-run still have the attempt
-// before it.
-func (v *runsView) recheckRerun() tea.Cmd {
-	asked := v.rerun
-	v.rerun = nil
-	if asked == nil || !slices.ContainsFunc(v.runs, func(r github.WorkflowRun) bool {
-		return r.ID == asked.runID && r.RunAttempt == asked.attempt && r.Status == "completed"
-	}) {
+// rerunReloaded follows a re-run until the runs, and the jobs if its run is still selected, have loaded once. If either
+// is still as before it, it asks for them once more, a little later.
+func (v *runsView) rerunReloaded(runs, jobs bool) tea.Cmd {
+	r := v.rerun
+	if r == nil {
 		return nil
 	}
-	if v.recheck <= 0 {
-		return func() tea.Msg { return recheckMsg{} }
+	r.runsIn, r.jobsIn = r.runsIn || runs, r.jobsIn || jobs
+	i := slices.IndexFunc(v.runs, func(run github.WorkflowRun) bool { return run.ID == r.run.ID })
+	if runs && i < 0 && v.filter != (github.RunFilter{}) && v.status == r.status {
+		v.status += ": the filter may hide its run"
 	}
-	return tea.Tick(v.recheck, func(time.Time) tea.Msg { return recheckMsg{} })
+	if !r.runsIn || !r.jobsIn && v.jobsRunID == r.run.ID {
+		return nil
+	}
+	v.rerun = nil
+	oldRun := i >= 0 && v.runs[i].RunAttempt == r.run.RunAttempt && v.runs[i].Status == "completed"
+	oldJobs := v.jobsRunID == r.run.ID && len(v.jobs) > 0 &&
+		!slices.ContainsFunc(v.jobs, func(j github.Job) bool { return !r.jobs[j.ID] })
+	if !oldRun && !oldJobs {
+		return nil
+	}
+	msg := recheckMsg{run: r.run}
+	if v.recheck <= 0 {
+		return func() tea.Msg { return msg }
+	}
+	return tea.Tick(v.recheck, func(time.Time) tea.Msg { return msg })
 }
 
 // reloadRun reloads the runs, and the jobs of run if it is still the selected one.
