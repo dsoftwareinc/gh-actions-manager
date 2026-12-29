@@ -378,6 +378,9 @@ func (v *runsView) hints() []string {
 			if failed(run.Conclusion) {
 				hints = slices.Insert(hints, slices.Index(hints, panes)+1, "F failures")
 			}
+			if run.RunAttempt > 1 {
+				hints = slices.Insert(hints, slices.Index(hints, panes)+1, "{ } attempt")
+			}
 			switch {
 			case failed(run.Conclusion):
 				hints = slices.Insert(hints, 2, "ctrl+r re-run")
@@ -534,13 +537,13 @@ func (v *runsView) jobsTitle() string {
 		count = "Jobs"
 	}
 	title := "[2] " + count + " · " + runName(run)
-	if names := v.waitingFor(run); names != "" {
+	if names := v.waitingFor(run); names != "" && v.attempt == 0 {
 		title += " · waiting for " + names
 	}
 	if v.jobsLoading && v.jobsLoaded {
 		title += " · refreshing…"
 	}
-	return title
+	return title + v.attemptNote()
 }
 
 func (v *runsView) jobLines(r rect) []string {
@@ -551,6 +554,8 @@ func (v *runsView) jobLines(r rect) []string {
 		return []string{styleRed.Render(" Can't load the jobs: " + firstLine(v.jobsErr.Error()))}
 	case !v.jobsLoaded:
 		return []string{styleFaint.Render(" Loading the jobs…")}
+	case len(v.rows) == 0 && v.attempt > 0:
+		return []string{styleFaint.Render(" No jobs in this attempt")}
 	case len(v.rows) == 0:
 		return []string{styleFaint.Render(" No jobs")}
 	}
@@ -614,6 +619,9 @@ func (v *runsView) logTitle() string {
 		if v.timestamps {
 			title += " · times"
 		}
+	}
+	if !v.fileShown {
+		title += v.attemptNote()
 	}
 	p := v.text()
 	if p.viewport.SoftWrap {

@@ -71,17 +71,20 @@ func (v *runsView) nextJobsPage() tea.Cmd {
 	}
 	v.moreJobs = true
 	v.clampJobs()
-	api, repo, runID, page := v.api, v.repo, v.jobsRunID, v.jobsPages+1
+	key, page := v.shownKey(), v.jobsPages+1
+	list := v.listJobs(key)
 	return func() tea.Msg {
-		jobs, total, err := api.ListJobs(repo, runID, page)
-		return jobsMsg{runID: runID, from: page, to: page, jobs: printableJobs(jobs), total: total, err: err}
+		jobs, total, err := list(page)
+		return jobsMsg{runID: key.run, attempt: key.attempt, from: page, to: page, jobs: printableJobs(jobs),
+			total: total, err: err}
 	}
 }
 
 // moreJobsLoaded adds a page of jobs to those of the run shown. A page that doesn't follow the last one loaded, or
 // arrives while a reload is on its way, is dropped: the jobs it would add are those of an older list.
 func (v *runsView) moreJobsLoaded(msg jobsMsg) tea.Cmd {
-	if msg.runID != v.jobsRunID {
+	key := jobsKey{msg.runID, msg.attempt}
+	if key != v.shownKey() {
 		return nil
 	}
 	v.moreJobs = false
@@ -103,9 +106,9 @@ func (v *runsView) moreJobsLoaded(msg jobsMsg) tea.Cmd {
 	if len(msg.jobs) > 0 {
 		v.jobsPages, v.jobsTotal = msg.to, max(msg.total, len(v.jobs))
 	}
-	snapshot := v.jobsCache[msg.runID]
+	snapshot := v.jobsCache[key]
 	snapshot.jobs, snapshot.total, snapshot.pages = v.jobs, v.jobsTotal, v.jobsPages
-	v.jobsCache[msg.runID] = snapshot
+	v.jobsCache[key] = snapshot
 	v.expandAwaited()
 	v.buildRows()
 	if !v.selectAwaited() {

@@ -72,11 +72,13 @@ type runsView struct {
 	jobsTotal   int       // the run's jobs, as GitHub counts them, never fewer than those loaded
 	jobsPages   int       // the pages of jobs loaded (see jobpages.go)
 	moreJobs    bool      // the next page of jobs has been asked for
-	jobsCache   map[int64]jobsSnapshot
+	jobsCache   map[jobsKey]jobsSnapshot
+	attempt     int            // the attempt of the run shown, 0 for the latest (see attempts.go)
 	expanded    map[int64]bool // jobs whose steps are listed
 	rows        []jobRow
 	jobList     listCursor
-	awaited     awaitedJobs // those of an earlier attempt of the run, looked for by name
+	awaited     awaitedJobs // those of another attempt of the run, looked for by name
+	jobChosen   bool        // the user chose the job selected, or its steps, since the run was selected
 
 	// The log of the selected job.
 	logJob     github.Job // the job the log pane is about, zero if none
@@ -164,6 +166,7 @@ type (
 	}
 	jobsMsg struct {
 		runID   int64
+		attempt int // 0 for the latest
 		updated time.Time
 		// from and to are the pages the jobs are from: from 1, they replace the jobs known.
 		from, to int
@@ -209,7 +212,7 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		debounce:  opts.debounce,
 		now:       time.Now,
 		loc:       time.Local,
-		jobsCache: map[int64]jobsSnapshot{},
+		jobsCache: map[jobsKey]jobsSnapshot{},
 		expanded:  map[int64]bool{},
 		logCache:  newLogCache(20),
 		textPane:  newTextPane(),
@@ -297,15 +300,19 @@ func printableJobs(jobs []github.Job) []github.Job {
 	return jobs
 }
 
-// loadJobs loads the jobs of a run, and what else shows with them: its artifacts and the deployments it waits for.
+// loadJobs loads the jobs of the attempt shown of a run, and what else shows with them: the run's artifacts and the
+// deployments it waits for. The jobs of an earlier attempt never change, so they only load once.
 func (v *runsView) loadJobs(run github.WorkflowRun) tea.Cmd {
+	if v.attempt > 0 && v.jobsLoaded {
+		return v.followEarlierAttempt(run)
+	}
 	v.jobsLoading = true
-	api, repo, pages := v.api, v.repo, max(v.jobsPages, 1)
-	list := func(page int) ([]github.Job, int, error) { return api.ListJobs(repo, run.ID, page) }
+	pages, attempt := max(v.jobsPages, 1), v.attempt
+	list, untilFailure := v.listJobs(jobsKey{run.ID, attempt}), attempt > 0 || failed(run.Conclusion)
 	return tea.Batch(func() tea.Msg {
-		jobs, last, total, err := fetchJobs(list, pages, failed(run.Conclusion))
-		return jobsMsg{runID: run.ID, updated: run.UpdatedAt, from: 1, to: last, jobs: printableJobs(jobs), total: total,
-			err: err}
+		jobs, last, total, err := fetchJobs(list, pages, untilFailure)
+		return jobsMsg{runID: run.ID, attempt: attempt, updated: run.UpdatedAt, from: 1, to: last,
+			jobs: printableJobs(jobs), total: total, err: err}
 	}, v.loadArtifacts(run), v.loadDeployments(run))
 }
 
@@ -469,6 +476,9 @@ func (v *runsView) followRuns() tea.Cmd {
 	if run.ID != v.jobsRunID {
 		return v.runSelectionChanged()
 	}
+	if v.attempt > 0 {
+		return v.followEarlierAttempt(run)
+	}
 	// The selected run is the same: reload its jobs if they may have changed, once a page that loads has arrived.
 	switch {
 	case v.jobsLoading, v.moreJobs:
@@ -484,19 +494,20 @@ func (v *runsView) jobsLoaded_(msg jobsMsg) (cmd tea.Cmd) {
 		return v.moreJobsLoaded(msg)
 	}
 	snapshot := jobsSnapshot{jobs: msg.jobs, updated: msg.updated, total: msg.total, pages: msg.to}
-	if msg.runID != v.jobsRunID {
+	key := jobsKey{msg.runID, msg.attempt}
+	if key != v.shownKey() {
 		if msg.err == nil {
-			v.jobsCache[msg.runID] = snapshot
+			v.jobsCache[key] = snapshot
 		}
 		return nil
 	}
 	v.jobsLoading = false
-	defer func() { cmd = tea.Batch(cmd, v.rerunReloaded(false, true)) }()
+	defer func() { cmd = tea.Batch(cmd, v.rerunReloaded(false, msg.attempt == 0)) }()
 	if msg.err != nil {
 		v.jobsErr = msg.err
 		return nil
 	}
-	v.jobsCache[msg.runID] = snapshot
+	v.jobsCache[key] = snapshot
 	selectedJob, selectedStep := v.selectedJobAndStep()
 	firstLoad := !v.jobsLoaded
 	v.awaitGone(msg.jobs)
@@ -528,8 +539,7 @@ func (v *runsView) logLoaded(msg logMsg) {
 	v.reveal()
 }
 
-// runSelectionChanged shows the jobs of the newly selected run: at once if they are cached, and reloaded unless
-// the cached ones are those of the run as it is now.
+// runSelectionChanged shows the jobs of the newly selected run, those of its latest attempt.
 func (v *runsView) runSelectionChanged() tea.Cmd {
 	run, ok := v.selectedRun()
 	if !ok {
@@ -539,17 +549,27 @@ func (v *runsView) runSelectionChanged() tea.Cmd {
 	if run.ID == v.jobsRunID {
 		return nil
 	}
+	v.attempt, v.artifactList, v.awaited, v.jobChosen = 0, listCursor{}, awaitedJobs{}, false
+	return v.showJobs(run)
+}
+
+// showJobs shows the jobs of the attempt shown of a run: at once if they are cached, and reloaded unless the cached
+// ones are those of the run as it is now.
+func (v *runsView) showJobs(run github.WorkflowRun) tea.Cmd {
 	v.seq[paneRuns]++
-	snapshot, cached := v.jobsCache[run.ID]
+	snapshot, cached := v.jobsCache[jobsKey{run.ID, v.attempt}]
 	v.jobsRunID, v.jobs, v.jobsLoaded, v.jobsUpdated, v.jobsErr = run.ID, snapshot.jobs, cached, snapshot.updated, nil
 	v.jobsTotal, v.jobsPages = snapshot.total, snapshot.pages
 	// A reload asks for the pages known, so no page is asked for meanwhile.
-	upToDate := cached && run.Status == "completed" && snapshot.updated.Equal(run.UpdatedAt)
+	upToDate := cached && (v.attempt > 0 || run.Status == "completed" && snapshot.updated.Equal(run.UpdatedAt))
 	v.jobsLoading, v.moreJobs = !upToDate, false
-	v.jobList, v.artifactList, v.awaited = listCursor{}, listCursor{}, awaitedJobs{}
+	v.jobList = listCursor{}
 	v.resize() // the artifacts pane comes and goes with the run
+	v.expandAwaited()
 	v.buildRows()
-	v.selectDefaultJob()
+	if !v.selectAwaited() {
+		v.selectDefaultJob()
+	}
 	cmd := tea.Batch(v.jobSelectionChanged(), v.failuresOfNewRun())
 	if upToDate {
 		return tea.Batch(cmd, v.later(paneRuns, func() tea.Cmd { return v.loadMissingArtifacts(run) }))
@@ -559,7 +579,7 @@ func (v *runsView) runSelectionChanged() tea.Cmd {
 
 func (v *runsView) clearJobs() {
 	v.seq[paneRuns]++
-	v.jobsRunID, v.jobs, v.jobsLoaded, v.jobsLoading, v.jobsErr = 0, nil, false, false, nil
+	v.jobsRunID, v.attempt, v.jobs, v.jobsLoaded, v.jobsLoading, v.jobsErr = 0, 0, nil, false, false, nil
 	v.jobsTotal, v.jobsPages, v.moreJobs = 0, 0, false
 	v.rows, v.jobList, v.awaited = nil, listCursor{}, awaitedJobs{}
 	v.resize()
@@ -615,14 +635,19 @@ func (v *runsView) showSelectedLog() tea.Cmd {
 	return v.later(paneJobs, func() tea.Cmd { return v.loadLog(j) })
 }
 
-// copyRunURL copies the selected run's address to the clipboard, with OSC 52, and says so in the footer.
+// copyRunURL copies the address of the selected run, or of the earlier attempt shown, to the clipboard, with OSC 52,
+// and says so in the footer.
 func (v *runsView) copyRunURL() tea.Cmd {
 	run, ok := v.selectedRun()
 	if !ok || run.HTMLURL == "" {
 		return nil
 	}
-	v.status = "Copied " + run.HTMLURL + " to the clipboard"
-	return tea.SetClipboard(run.HTMLURL)
+	url := run.HTMLURL
+	if v.attempt > 0 {
+		url += fmt.Sprintf("/attempts/%d", v.attempt)
+	}
+	v.status = "Copied " + url + " to the clipboard"
+	return tea.SetClipboard(url)
 }
 
 func (v *runsView) selectedRun() (github.WorkflowRun, bool) {
@@ -769,6 +794,10 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.toggleFailures()
 	case "y":
 		return v.copyRunURL()
+	case "{":
+		return v.moveAttempt(-1)
+	case "}":
+		return v.moveAttempt(1)
 	case "a":
 		return v.startApproval()
 	case "ctrl+r":
@@ -895,7 +924,8 @@ func (v *runsView) clickJob(col, row int) tea.Cmd {
 		return nil
 	}
 	r := v.rows[i]
-	v.jobList.index, v.awaited.selected = i, ""
+	v.jobList.index = i
+	v.choseJob()
 	v.clampJobs()
 	// The toggle follows the marker and the indent (see jobLines).
 	if j := v.jobs[r.job]; r.step == nil && len(j.Steps) > 0 && (col == 1+2*r.depth || col == 2+2*r.depth) {
@@ -1006,7 +1036,7 @@ func (v *runsView) handleJobsKey(key string) tea.Cmd {
 
 // moveJobCursor moves to the next selectable row in direction delta (1 or -1), if there is one.
 func (v *runsView) moveJobCursor(delta int) {
-	v.awaited.selected = ""
+	v.choseJob()
 	for i := v.jobList.index + delta; i >= 0 && i < len(v.rows); i += delta {
 		if v.rows[i].selectable() {
 			v.jobList.index = i
@@ -1022,7 +1052,8 @@ func (v *runsView) setExpanded(expanded bool) bool {
 	if !ok || v.expanded[j.ID] == expanded {
 		return false
 	}
-	v.expanded[j.ID], v.awaited.selected = expanded, ""
+	v.expanded[j.ID] = expanded
+	v.choseJob()
 	v.buildRows()
 	v.selectJob(j.ID, 0)
 	return true

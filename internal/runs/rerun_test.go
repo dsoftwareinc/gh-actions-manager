@@ -347,3 +347,67 @@ func TestRerunHiddenByTheFilter(t *testing.T) {
 		t.Errorf("footer %q", got)
 	}
 }
+
+func TestRerunFromAnEarlierAttempt(t *testing.T) {
+	fake := newAttemptsAPI()
+	tv := newRerunView(t, fake)
+	tv.press("2", "{", "{", "down", "ctrl+r")
+	if w := rerunWin(t, tv); w.jobs.value() != rerunOne || !strings.Contains(words(tv.screen()), "only test") {
+		t.Errorf("chosen %q:\n%s", w.jobs.value(), tv.screen())
+	}
+	if strings.Contains(words(tv.screen()), "failed jobs") {
+		t.Errorf("the latest attempt has no failed job:\n%s", tv.screen())
+	}
+	tv.press("enter")
+	if want := []githubtest.Rerun{{JobID: 37}}; !slices.Equal(fake.Reruns, want) {
+		t.Errorf("re-ran %+v, want %+v", fake.Reruns, want)
+	}
+
+	fake = newAttemptsAPI()
+	fake.Jobs[1] = fake.Jobs[1][:1] // lint
+	tv = newRerunView(t, fake)
+	tv.press("2", "{", "{", "ctrl+r")
+	if tv.selectedJobName() == "lint" {
+		tv.press("esc", "down", "ctrl+r")
+	}
+	for _, c := range rerunWin(t, tv).jobs.choices {
+		if c.value == rerunOne {
+			t.Errorf("a job the latest attempt lacks is offered: %q", c.label)
+		}
+	}
+}
+
+func TestRerunWhenTheLatestJobsAreOutOfDate(t *testing.T) {
+	fake := newAttemptsAPI()
+	tv := newRerunView(t, fake)
+	tv.press("2", "{", "{")
+	runs := slices.Clone(fake.Runs["owner/repo"]) // attempt 4 came and went meanwhile
+	runs[0].RunAttempt, runs[0].UpdatedAt = 4, at("10:04:50")
+	fake.Runs["owner/repo"] = runs
+	tv.send(refreshTickMsg{})
+	tv.press("ctrl+r")
+	for _, c := range rerunWin(t, tv).jobs.choices {
+		if c.value == rerunOne {
+			t.Errorf("the job of an attempt that isn't the latest is offered: %q", c.label)
+		}
+	}
+}
+
+func TestRerunShowsTheLatestAttempt(t *testing.T) {
+	fake := newAttemptsAPI()
+	tv := newRerunView(t, fake)
+	fake.Errs["RerunRun"] = errors.New("boom")
+	tv.press("{", "{", "ctrl+r", "enter")
+	if tv.attempt != 1 || !strings.Contains(words(tv.screen()), "boom") {
+		t.Errorf("refused: attempt %d\n%s", tv.attempt, tv.screen())
+	}
+	delete(fake.Errs, "RerunRun")
+	runs := slices.Clone(fake.Runs["owner/repo"])
+	runs[0].RunAttempt, runs[0].Status, runs[0].Conclusion, runs[0].UpdatedAt = 4, "in_progress", "", at("10:04:50")
+	fake.Runs["owner/repo"] = runs
+	fake.Jobs[1] = []github.Job{{ID: 46, RunID: 1, Name: "lint", Status: "in_progress"}}
+	tv.press("enter")
+	if tv.attempt != 0 || len(tv.jobs) != 1 || tv.jobs[0].ID != 46 || tv.rerun != nil {
+		t.Errorf("attempt %d, jobs %+v, still following %v", tv.attempt, tv.jobs, tv.rerun)
+	}
+}

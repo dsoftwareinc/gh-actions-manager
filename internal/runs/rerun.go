@@ -62,14 +62,24 @@ func (v *runsView) openRerun() tea.Cmd {
 	}
 	w := &rerunWindow{v: v, run: run}
 	var choices []choice
-	if v.hasFailedJobs(run) {
+	// What runs again are the jobs of the latest attempt, whichever shows. They aren't refreshed while another does.
+	known := v.jobsCache[jobsKey{run: run.ID}]
+	latest := known.jobs
+	if v.attempt > 0 && !known.updated.Equal(run.UpdatedAt) {
+		latest = nil
+	}
+	if hasFailedJobs(run, latest) {
 		choices = append(choices, choice{rerunFailed, "failed jobs"})
 	}
 	choices = append(choices, choice{rerunAll, "all jobs"})
 	chosen := choices[0].value
-	if j, ok := v.selectedJob(); ok && v.jobsRunID == run.ID {
-		w.job = j
-		choices = append(choices, choice{rerunOne, "only " + j.Name})
+	selected, _ := v.selectedJob()
+	i := slices.IndexFunc(latest, func(j github.Job) bool {
+		return j.ID == selected.ID || v.attempt > 0 && j.Name == selected.Name
+	})
+	if i >= 0 && v.jobsRunID == run.ID {
+		w.job = latest[i]
+		choices = append(choices, choice{rerunOne, "only " + w.job.Name})
 		if v.focus == paneJobs || v.focus == paneLog {
 			chosen = rerunOne
 		}
@@ -81,14 +91,13 @@ func (v *runsView) openRerun() tea.Cmd {
 	return nil
 }
 
-// hasFailedJobs reports whether a run has jobs that GitHub counts as failed: those cancelled are. They may not have
-// loaded, but the run's conclusion then tells.
-func (v *runsView) hasFailedJobs(run github.WorkflowRun) bool {
+// hasFailedJobs reports whether a run has jobs that GitHub counts as failed: those cancelled are. They may not be among
+// the jobs loaded, but the run's conclusion then tells.
+func hasFailedJobs(run github.WorkflowRun, loaded []github.Job) bool {
 	again := func(conclusion string) bool {
 		return conclusion == "failure" || conclusion == "timed_out" || conclusion == "cancelled"
 	}
-	return again(run.Conclusion) || v.jobsRunID == run.ID &&
-		slices.ContainsFunc(v.jobs, func(j github.Job) bool { return again(j.Conclusion) })
+	return again(run.Conclusion) || slices.ContainsFunc(loaded, func(j github.Job) bool { return again(j.Conclusion) })
 }
 
 func (w *rerunWindow) title() string { return "Re-run " + runName(w.run) }
@@ -157,10 +166,14 @@ func (v *runsView) rerunDone(msg rerunMsg) tea.Cmd {
 	}
 	v.status = "Re-running " + msg.what + " of " + runName(w.run)
 	v.rerun = &rerunAttempt{run: w.run, jobs: map[int64]bool{}, status: v.status}
-	for _, j := range v.jobsCache[w.run.ID].jobs {
+	for _, j := range v.jobsCache[jobsKey{run: w.run.ID}].jobs {
 		v.rerun.jobs[j.ID] = true
 	}
-	return v.reloadRun(w.run)
+	var latest tea.Cmd
+	if v.jobsRunID == w.run.ID {
+		latest = v.showAttempt(0)
+	}
+	return tea.Batch(latest, v.reloadRun(w.run))
 }
 
 // rerunReloaded follows a re-run until the runs, and the jobs if its run is still selected, have loaded once. If either
@@ -175,12 +188,13 @@ func (v *runsView) rerunReloaded(runs, jobs bool) tea.Cmd {
 	if runs && i < 0 && v.filter != (github.RunFilter{}) && v.status == r.status {
 		v.status += ": the filter may hide its run"
 	}
-	if !r.runsIn || !r.jobsIn && v.jobsRunID == r.run.ID {
+	latestShown := v.shownKey() == jobsKey{run: r.run.ID}
+	if !r.runsIn || !r.jobsIn && latestShown {
 		return nil
 	}
 	v.rerun = nil
 	oldRun := i >= 0 && v.runs[i].RunAttempt == r.run.RunAttempt && v.runs[i].Status == "completed"
-	oldJobs := v.jobsRunID == r.run.ID && len(v.jobs) > 0 &&
+	oldJobs := latestShown && len(v.jobs) > 0 &&
 		!slices.ContainsFunc(v.jobs, func(j github.Job) bool { return !r.jobs[j.ID] })
 	if !oldRun && !oldJobs {
 		return nil

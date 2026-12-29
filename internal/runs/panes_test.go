@@ -131,6 +131,17 @@ func TestHintsOfTheRun(t *testing.T) {
 		t.Errorf("run in progress: footer %q", footer(tv))
 	}
 
+	const attempts = "{ } attempt"
+	if strings.Contains(footer(tv), attempts) {
+		t.Errorf("a single attempt: footer %q", footer(tv))
+	}
+	tv = newTestView(t, newAttemptsAPI(), 200, 30)
+	for _, key := range []string{"1", "2"} {
+		if tv.press(key); !strings.Contains(footer(tv), attempts) {
+			t.Errorf("3 attempts, pane %s: footer %q", key, footer(tv))
+		}
+	}
+
 	const rerun = "ctrl+r re-run"
 	tv = newTestView(t, newTestRunsAPI(), 200, 30) // on the failed run
 	for key, want := range map[string]bool{"1": true, "2": true, "3": false} {

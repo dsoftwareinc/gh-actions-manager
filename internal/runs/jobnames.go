@@ -37,6 +37,9 @@ func (v *runsView) awaitGone(next []github.Job) {
 	}
 }
 
+// choseJob notes that the user, not the view, chose the job selected.
+func (v *runsView) choseJob() { v.awaited.selected, v.jobChosen = "", true }
+
 // expandAwaited expands the awaited jobs among those that have loaded, before their rows are built.
 func (v *runsView) expandAwaited() {
 	for _, j := range v.jobs {

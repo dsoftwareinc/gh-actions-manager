@@ -181,6 +181,9 @@ func (v *runsView) toggleFailures() tea.Cmd {
 		return nil
 	case v.jobsLoaded && len(v.jobs) >= v.jobsTotal && !slices.ContainsFunc(v.jobs, jobFailed):
 		v.status = runName(run) + " has no failed jobs"
+		if v.attempt > 0 {
+			v.status = fmt.Sprintf("Attempt %d of %s", v.attempt, v.status)
+		}
 		return nil
 	}
 	if v.failures == nil {
@@ -191,7 +194,7 @@ func (v *runsView) toggleFailures() tea.Cmd {
 	return v.followFailures()
 }
 
-// failuresOfNewRun starts the list over for the run now selected.
+// failuresOfNewRun starts the list over for the run, or the attempt, now shown.
 func (v *runsView) failuresOfNewRun() tea.Cmd {
 	v.failures = nil
 	if !v.failuresShown {
@@ -484,7 +487,7 @@ func (v *runsView) openFailure() tea.Cmd {
 		target.err = failure.errors[len(failure.errors)-1].index + 1
 	}
 	v.failuresShown, v.fileShown = false, false
-	v.awaited.selected = ""
+	v.choseJob()
 	v.selectJob(r.job.ID, 0)
 	v.jumpAfterLoad = target
 	cmd := v.jobSelectionChanged()

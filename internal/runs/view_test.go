@@ -308,7 +308,7 @@ func TestRunsViewIgnoresStaleResponses(t *testing.T) {
 	if tv.jobsRunID != 1 || len(tv.jobs) != 2 {
 		t.Errorf("jobs of run %d shown", tv.jobsRunID)
 	}
-	if _, ok := tv.jobsCache[2]; !ok {
+	if _, ok := tv.jobsCache[jobsKey{run: 2}]; !ok {
 		t.Error("the response should be cached")
 	}
 	// A log for another job doesn't replace the one shown.
