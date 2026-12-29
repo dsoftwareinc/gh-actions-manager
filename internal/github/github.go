@@ -313,6 +313,13 @@ type WorkflowRun struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 	RunStartedAt time.Time `json:"run_started_at"`
 	Actor        User      `json:"actor"`
+	// HeadRepository is the repository of HeadBranch: a fork's, for a pull request from it.
+	HeadRepository Repository `json:"head_repository"`
+}
+
+// Repository is what a workflow run says of a repository.
+type Repository struct {
+	FullName string `json:"full_name"` // OWNER/REPO
 }
 
 // Job is a job of a workflow run. Conclusion is empty and CompletedAt zero until the job has completed.
