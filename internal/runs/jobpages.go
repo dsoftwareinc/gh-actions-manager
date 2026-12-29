@@ -93,8 +93,11 @@ func (v *runsView) moreJobsLoaded(msg jobsMsg) tea.Cmd {
 	snapshot := v.jobsCache[msg.runID]
 	snapshot.jobs, snapshot.total, snapshot.pages = v.jobs, v.jobsTotal, v.jobsPages
 	v.jobsCache[msg.runID] = snapshot
+	v.expandAwaited()
 	v.buildRows()
-	v.selectJob(selectedJob, selectedStep)
+	if !v.selectAwaited() {
+		v.selectJob(selectedJob, selectedStep)
+	}
 	return v.jobSelectionChanged()
 }
 

@@ -76,6 +76,7 @@ type runsView struct {
 	expanded    map[int64]bool // jobs whose steps are listed
 	rows        []jobRow
 	jobList     listCursor
+	awaited     awaitedJobs // those of an earlier attempt of the run, looked for by name
 
 	// The log of the selected job.
 	logJob     github.Job // the job the log pane is about, zero if none
@@ -466,10 +467,12 @@ func (v *runsView) jobsLoaded_(msg jobsMsg) tea.Cmd {
 	v.jobsCache[msg.runID] = snapshot
 	selectedJob, selectedStep := v.selectedJobAndStep()
 	firstLoad := !v.jobsLoaded
+	v.awaitGone(msg.jobs)
 	v.jobs, v.jobsLoaded, v.jobsErr, v.jobsUpdated = msg.jobs, true, nil, msg.updated
 	v.jobsTotal, v.jobsPages = msg.total, msg.to
+	v.expandAwaited()
 	v.buildRows()
-	if firstLoad || !v.selectJob(selectedJob, selectedStep) {
+	if !v.selectAwaited() && (firstLoad || !v.selectJob(selectedJob, selectedStep)) {
 		v.selectDefaultJob()
 	}
 	return v.jobSelectionChanged()
@@ -511,7 +514,7 @@ func (v *runsView) runSelectionChanged() tea.Cmd {
 	// A reload asks for the pages known, so no page is asked for meanwhile.
 	upToDate := cached && run.Status == "completed" && snapshot.updated.Equal(run.UpdatedAt)
 	v.jobsLoading, v.moreJobs = !upToDate, false
-	v.jobList, v.artifactList = listCursor{}, listCursor{}
+	v.jobList, v.artifactList, v.awaited = listCursor{}, listCursor{}, awaitedJobs{}
 	v.resize() // the artifacts pane comes and goes with the run
 	v.buildRows()
 	v.selectDefaultJob()
@@ -526,7 +529,7 @@ func (v *runsView) clearJobs() {
 	v.seq[paneRuns]++
 	v.jobsRunID, v.jobs, v.jobsLoaded, v.jobsLoading, v.jobsErr = 0, nil, false, false, nil
 	v.jobsTotal, v.jobsPages, v.moreJobs = 0, 0, false
-	v.rows, v.jobList = nil, listCursor{}
+	v.rows, v.jobList, v.awaited = nil, listCursor{}, awaitedJobs{}
 	v.resize()
 	v.jobSelectionChanged()
 }
@@ -835,7 +838,7 @@ func (v *runsView) clickJob(col, row int) tea.Cmd {
 		return nil
 	}
 	r := v.rows[i]
-	v.jobList.index = i
+	v.jobList.index, v.awaited.selected = i, ""
 	v.clampJobs()
 	// The toggle follows the marker and the indent (see jobLines).
 	if j := v.jobs[r.job]; r.step == nil && len(j.Steps) > 0 && (col == 1+2*r.depth || col == 2+2*r.depth) {
@@ -946,6 +949,7 @@ func (v *runsView) handleJobsKey(key string) tea.Cmd {
 
 // moveJobCursor moves to the next selectable row in direction delta (1 or -1), if there is one.
 func (v *runsView) moveJobCursor(delta int) {
+	v.awaited.selected = ""
 	for i := v.jobList.index + delta; i >= 0 && i < len(v.rows); i += delta {
 		if v.rows[i].selectable() {
 			v.jobList.index = i
@@ -961,7 +965,7 @@ func (v *runsView) setExpanded(expanded bool) bool {
 	if !ok || v.expanded[j.ID] == expanded {
 		return false
 	}
-	v.expanded[j.ID] = expanded
+	v.expanded[j.ID], v.awaited.selected = expanded, ""
 	v.buildRows()
 	v.selectJob(j.ID, 0)
 	return true
