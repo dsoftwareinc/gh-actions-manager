@@ -8,6 +8,7 @@
   when it doesn't stop
 - `F` in the `runs` view lists the errors of all the failed jobs of a run, and `enter` goes to one in its log
 - `{` and `}` in the `runs` view show the jobs and logs of a run's earlier attempts
+- `Y` in the `runs` view copies the log of a step, and `s` saves a job's whole log to a file
 - `update-actions` also checks the repository's own composite actions: those its workflows use, and the one at its root.
   `--update` may now change files outside `.github/workflows`
 - `update-actions --all-actions` checks every composite action in the repository, also those its workflows don't use

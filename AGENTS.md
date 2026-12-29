@@ -84,6 +84,9 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   - `failures.go`: the list of the errors of a run's failed jobs (`F`). `extractFailure` keeps only the lines listed of
     each log, as the list may read many more logs than `logCache` holds. `isErrorLine` decides what an error is, for the
     list and the log pane.
+  - `copylog.go`: `Y` copies the step at `textPane.currentLine`, the line last jumped to until the pane is scrolled.
+    `savelog.go`: `s` downloads the log again, as `parseJobLog` cuts long lines and steps, into a hidden folder until it
+    is complete; `downloads` holds the unfinished ones, next to the artifacts'.
   - `window.go`, `form.go`: a window over the panes, and the form of text, list and checkbox fields in it. `filter.go`
     (`/`), `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs) and `rerun.go` (`ctrl+r`) are such
     windows. A response names its window, and is dropped once that has closed.

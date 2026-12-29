@@ -155,6 +155,11 @@ gh actions-manager --repo OWNER/REPO runs --status failure
   inputs. The new run is selected when it appears.
 - A run that was re-run shows its latest attempt. `{` and `}` go through the earlier ones, with their jobs and logs:
   the titles then say which one it is (`attempt 1 of 2`). The artifacts are those of the run, whichever attempt shows.
+- `Y` copies the log of a step, without colors, ready to paste in an issue: the step selected in the jobs, else the one
+  the log is at. Of a step longer than 64 KB, it copies the end.
+- `s` saves the whole log of a job in the current directory, as GitHub has it, with its timestamps. The file is named
+  after the workflow, the run's number, the job and its ID, such as `ci-123-build-linux-51854431.log`, and never
+  replaces another. Saving needs a token, even from a public repository.
 - When the selected run has artifacts, a pane lists them with their size and when they expire. `enter` there downloads
   one and unzips it into a new folder named after it, in the current directory. It never overwrites: if the folder
   exists, it says so and downloads nothing. Downloading needs a token, even from a public repository.
@@ -171,6 +176,8 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `v`                         | View the run's workflow file at the run's commit, or the log again     |
 | `F`                         | List the errors of all the failed jobs, or the log again               |
 | `y`                         | Copy the selected run's URL to the clipboard                           |
+| `Y`                         | Copy the log of the step to the clipboard                              |
+| `s`                         | In the jobs and the log: save the job's log to a file                  |
 | `{` `}`                     | Previous, next attempt of a run that was re-run                        |
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
