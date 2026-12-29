@@ -17,18 +17,21 @@ import (
 // Fake is an in-memory github.API. Missing releases, commits and files are reported as github.ErrNotFound.
 type Fake struct {
 	mu       sync.Mutex
-	releases map[string]github.Release       // repo -> latest release
-	commits  map[string]github.Commit        // repo@ref -> commit
-	files    map[string]map[string]string    // repo -> path -> content
-	Runs     map[string][]github.WorkflowRun // repo -> runs, newest first
-	Jobs     map[int64][]github.Job          // run ID -> jobs
-	Logs     map[int64]string                // job ID -> raw log
-	filters  []github.RunFilter              // the filter of each ListRuns call
-	limits   []int                           // and its limit
-	Err      error                           // returned by every call when set
-	Errs     map[string]error                // method name -> error returned by its calls
-	calls    map[string]int                  // method name -> number of calls
-	Puts     []FilePut
+	releases map[string]github.Release    // repo -> latest release
+	commits  map[string]github.Commit     // repo@ref -> commit
+	files    map[string]map[string]string // repo -> path -> content
+	// PullRequests are the SHAs of their latest commits, by number.
+	PullRequests map[int]string
+
+	Runs    map[string][]github.WorkflowRun // repo -> runs, newest first
+	Jobs    map[int64][]github.Job          // run ID -> jobs
+	Logs    map[int64]string                // job ID -> raw log
+	filters []github.RunFilter              // the filter of each ListRuns call
+	limits  []int                           // and its limit
+	Err     error                           // returned by every call when set
+	Errs    map[string]error                // method name -> error returned by its calls
+	calls   map[string]int                  // method name -> number of calls
+	Puts    []FilePut
 
 	// JobsPerPage is the number of jobs a ListJobs page holds, 0 for 100, as GitHub's.
 	JobsPerPage int
@@ -103,6 +106,8 @@ func NewFake() *Fake {
 		Artifacts:   map[int64][]github.Artifact{},
 		Zips:        map[int64]string{},
 
+		PullRequests: map[int]string{},
+
 		AttemptJobs: map[Attempt][]github.Job{},
 
 		DefaultBranches: map[string]string{},
@@ -171,6 +176,19 @@ func (f *Fake) Commit(repo, ref string) (github.Commit, error) {
 		return github.Commit{}, fmt.Errorf("commit %s of %s: %w", ref, repo, github.ErrNotFound)
 	}
 	return c, nil
+}
+
+func (f *Fake) PullRequestHead(repo string, number int) (string, error) {
+	if err := f.record("PullRequestHead"); err != nil {
+		return "", err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sha, ok := f.PullRequests[number]
+	if !ok {
+		return "", fmt.Errorf("pull request %d of %s: %w", number, repo, github.ErrNotFound)
+	}
+	return sha, nil
 }
 
 func (f *Fake) ListDir(repo, dir string) ([]string, error) {

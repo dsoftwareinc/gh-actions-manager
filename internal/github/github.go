@@ -39,6 +39,8 @@ type API interface {
 	LatestRelease(repo string) (Release, error)
 	// Commit resolves ref (a commit SHA, tag or branch) to a commit.
 	Commit(repo, ref string) (Commit, error)
+	// PullRequestHead returns the SHA of the latest commit of a pull request, also of one from a fork.
+	PullRequestHead(repo string, number int) (sha string, err error)
 	// ListDir returns the paths of the files (not subdirectories) in dir on the default branch.
 	ListDir(repo, dir string) ([]string, error)
 	// ListFiles returns the paths of all the files at ref, a branch, tag or commit, without symbolic links and
@@ -175,6 +177,18 @@ func (r *restAPI) Commit(repo, ref string) (Commit, error) {
 		return Commit{}, wrapNotFound(err, http.StatusNotFound, http.StatusUnprocessableEntity)
 	}
 	return Commit{SHA: resp.SHA, Date: resp.Commit.Committer.Date}, nil
+}
+
+func (r *restAPI) PullRequestHead(repo string, number int) (string, error) {
+	var resp struct {
+		Head struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	if err := r.client.Do(http.MethodGet, fmt.Sprintf("%s/pulls/%d", repoPath(repo), number), nil, &resp); err != nil {
+		return "", wrapNotFound(err, http.StatusNotFound)
+	}
+	return resp.Head.SHA, nil
 }
 
 func (r *restAPI) ListDir(repo, dir string) ([]string, error) {
@@ -331,6 +345,8 @@ type RunFilter struct {
 	Actor  string
 	// Workflow is a workflow's file name (ci.yml) or ID.
 	Workflow string
+	// Commit is the full SHA of the commit the runs are for: GitHub finds nothing for a short one.
+	Commit string
 }
 
 const maxPerPage = 100
@@ -343,6 +359,7 @@ func (r *restAPI) ListRuns(repo string, filter RunFilter, limit int) ([]Workflow
 	query := url.Values{}
 	for name, value := range map[string]string{
 		"branch": filter.Branch, "event": filter.Event, "status": filter.Status, "actor": filter.Actor,
+		"head_sha": filter.Commit,
 	} {
 		if value != "" {
 			query.Set(name, value)

@@ -270,6 +270,40 @@ func TestRESTListRuns(t *testing.T) {
 	}
 }
 
+func TestRESTListRunsOfACommit(t *testing.T) {
+	const sha = "c0402c9f1d2e3b4a5968778695a4b3c2d1e0f901"
+	var paths []string
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path+" "+r.URL.Query().Get("head_sha"))
+		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": []any{}})
+	})
+	for _, workflow := range []string{"", "ci.yml"} {
+		if _, err := a.ListRuns("owner/repo", RunFilter{Commit: sha, Workflow: workflow}, 3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"/repos/owner/repo/actions/runs " + sha, "/repos/owner/repo/actions/workflows/ci.yml/runs " + sha}
+	if !slices.Equal(paths, want) {
+		t.Errorf("requests %q, want %q", paths, want)
+	}
+}
+
+func TestRESTPullRequestHead(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/pulls/15" {
+			notFoundHandler(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"number": 15, "head": map[string]any{"sha": "c0402c9", "ref": "fix"}})
+	})
+	if sha, err := a.PullRequestHead("owner/repo", 15); sha != "c0402c9" || err != nil {
+		t.Errorf("head %q, error %v", sha, err)
+	}
+	if _, err := a.PullRequestHead("owner/repo", 99); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown pull request: error %v", err)
+	}
+}
+
 func TestRESTListRunsPages(t *testing.T) {
 	var pages []string
 	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
