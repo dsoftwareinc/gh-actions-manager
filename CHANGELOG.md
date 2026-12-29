@@ -7,6 +7,7 @@
 - `ctrl+r` in the `runs` view re-runs the selected run, its failed jobs or one job, and `x` cancels a run, or forces it
   when it doesn't stop
 - `F` in the `runs` view lists the errors of all the failed jobs of a run, and `enter` goes to one in its log
+- `{` and `}` in the `runs` view show the jobs and logs of a run's earlier attempts
 - `update-actions` also checks the repository's own composite actions: those its workflows use, and the one at its root.
   `--update` may now change files outside `.github/workflows`
 - `update-actions --all-actions` checks every composite action in the repository, also those its workflows don't use

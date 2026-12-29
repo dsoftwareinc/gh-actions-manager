@@ -20,6 +20,7 @@ Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in yo
 
 - [Browse runs, jobs and logs](#runs-default): logs split into steps, errors first, with search. It refreshes by itself.
 - [See every failure of a run](#see-every-failure-of-a-run) in one list, and go from an error to its place in the log.
+- Read the [earlier attempts](#runs-default) of a run that was re-run: what failed before it passed.
 - [Switch between repositories](#switch-between-repositories), from a folder of clones.
 - [Filter the runs](#filter-the-runs) by workflow, branch, user, event or status.
 - [Read the workflow file](#read-the-workflow-file-of-a-run) as it was for the run.
@@ -152,6 +153,8 @@ gh actions-manager --repo OWNER/REPO runs --status failure
   `enter` approves the deployments, `ctrl+r` rejects them. You must be a required reviewer of the environment.
 - `d` in the runs pane starts a workflow that has a `workflow_dispatch` trigger, on a branch or tag, with a form for its
   inputs. The new run is selected when it appears.
+- A run that was re-run shows its latest attempt. `{` and `}` go through the earlier ones, with their jobs and logs:
+  the titles then say which one it is (`attempt 1 of 2`). The artifacts are those of the run, whichever attempt shows.
 - When the selected run has artifacts, a pane lists them with their size and when they expire. `enter` there downloads
   one and unzips it into a new folder named after it, in the current directory. It never overwrites: if the folder
   exists, it says so and downloads nothing. Downloading needs a token, even from a public repository.
@@ -168,6 +171,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `v`                         | View the run's workflow file at the run's commit, or the log again     |
 | `F`                         | List the errors of all the failed jobs, or the log again               |
 | `y`                         | Copy the selected run's URL to the clipboard                           |
+| `{` `}`                     | Previous, next attempt of a run that was re-run                        |
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
 | `/`                         | In the runs: filter them by workflow, branch, user, event or status    |

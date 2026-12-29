@@ -15,6 +15,7 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,7 +42,8 @@ type run struct {
 	number                    int
 	title, event, branch, who string
 	status, conclusion        string
-	attempt                   int // 0 counts as 1
+	attempt                   int     // 0 counts as 1
+	earlier                   [][]job // of the attempts before it
 	started                   time.Time
 	seconds                   int
 	jobs                      []job
@@ -272,6 +274,11 @@ func newServer() *server {
 	}}
 	giftCards := s.runs["acme/shop"][2]
 	giftCards.jobs = append(giftCards.jobs, e2eJobs()...)
+	flaky := s.runs["acme/shop"][6] // passed once re-run
+	flaky.attempt, flaky.earlier = 2, [][]job{ciJobs(true)}
+	for i := range flaky.earlier[0] {
+		flaky.earlier[0][i].id = flaky.id*10 + 5 + int64(i)
+	}
 	running := s.runs["acme/mobile"][0]
 	running.status, running.conclusion = "in_progress", ""
 	running.jobs[1] = job{name: "test", status: "in_progress"}
@@ -299,9 +306,12 @@ func (r *run) json() object {
 		"run_started_at": r.started, "updated_at": end, "actor": object{"login": r.who}}
 }
 
-func (r *run) jobsJSON() []object {
-	var jobs []object
-	for _, j := range r.jobs {
+// allJobs are the jobs of all the attempts of a run.
+func (r *run) allJobs() []job { return append(slices.Concat(r.earlier...), r.jobs...) }
+
+func (r *run) jobsJSON(ofAttempt []job) []object {
+	jobs := []object{}
+	for _, j := range ofAttempt {
 		at := r.started
 		var steps []object
 		for i, st := range j.steps {
@@ -363,7 +373,7 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) jobLog(w http.ResponseWriter, r *http.Request) {
 	for _, run := range s.runs[repoOf(r)] {
-		for _, j := range run.jobs {
+		for _, j := range run.allJobs() {
 			if strconv.FormatInt(j.id, 10) != r.PathValue("id") {
 				continue
 			}
@@ -416,6 +426,7 @@ func (s *server) review(w http.ResponseWriter, r *http.Request) {
 // progress, the others queued.
 func (r *run) rerun(again func(j job) bool) {
 	r.attempt = max(r.attempt, 1) + 1
+	r.earlier = append(r.earlier, slices.Clone(r.jobs))
 	r.status, r.conclusion, r.started, r.seconds = "in_progress", "", time.Now().UTC(), 0
 	status := "in_progress"
 	for i, j := range r.jobs {
@@ -565,8 +576,19 @@ func main() {
 	mux.HandleFunc("POST "+repo+"/actions/workflows/{workflow}/dispatches", locked(s.dispatch))
 	mux.HandleFunc("GET "+repo+"/actions/runs/{id}/jobs", locked(func(w http.ResponseWriter, r *http.Request) {
 		if run := s.find(r); run != nil {
-			reply(w, object{"total_count": len(run.jobs), "jobs": run.jobsJSON()})
+			reply(w, object{"total_count": len(run.jobs), "jobs": run.jobsJSON(run.jobs)})
 		}
+	}))
+	mux.HandleFunc("GET "+repo+"/actions/runs/{id}/attempts/{attempt}/jobs", locked(func(w http.ResponseWriter,
+		r *http.Request) {
+		run := s.find(r)
+		n, _ := strconv.Atoi(r.PathValue("attempt"))
+		if run == nil || n < 1 || n > len(run.earlier)+1 {
+			http.NotFound(w, r)
+			return
+		}
+		jobs := append(slices.Clone(run.earlier), run.jobs)[n-1]
+		reply(w, object{"total_count": len(jobs), "jobs": run.jobsJSON(jobs)})
 	}))
 	mux.HandleFunc("GET "+repo+"/actions/runs/{id}/artifacts", locked(func(w http.ResponseWriter, r *http.Request) {
 		if run := s.find(r); run != nil {

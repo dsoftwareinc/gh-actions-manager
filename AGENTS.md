@@ -87,7 +87,10 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   - `window.go`, `form.go`: a window over the panes, and the form of text, list and checkbox fields in it. `filter.go`
     (`/`), `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs) and `rerun.go` (`ctrl+r`) are such
     windows. A response names its window, and is dropped once that has closed.
-  - `jobnames.go`: a new attempt of a run gives its jobs new IDs, so the job selected and those expanded are found again
+  - `attempts.go`: `{` and `}` show the earlier attempts of a run. `runsView.attempt` is the one shown, 0 for the
+    latest, so that a new attempt is followed; `jobsCache` is keyed by run and attempt. Re-running, cancelling and
+    approving act on the run, whichever attempt shows.
+  - `jobnames.go`: every attempt of a run gives its jobs new IDs, so the job selected and those expanded are found again
     by name, also when GitHub lists them later.
   - `approve.go`: the prompt to review a waiting run's deployments. `cancel.go`: the question before a run is cancelled,
     or forced to stop when it didn't once asked. `artifacts.go`, `download.go`: the artifacts pane, and downloads, a
