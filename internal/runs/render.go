@@ -370,8 +370,8 @@ func (v *runsView) hints() []string {
 	case v.fileShown:
 		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", panes, "y copy URL", "w wrap", "z zoom"}
 	default:
-		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", panes, "v file", "y copy URL", "t time",
-			"w wrap", "z zoom"}
+		hints = []string{"↑↓ scroll", "[ ] step", "e E error", "/ search", panes, "Y copy step", "v file", "y copy URL",
+			"t time", "w wrap", "z zoom"}
 	}
 	if run, ok := v.selectedRun(); ok && !v.help {
 		if v.focus == paneRuns || v.focus == paneJobs {

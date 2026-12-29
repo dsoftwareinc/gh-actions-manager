@@ -17,7 +17,8 @@ import (
 
 // failedStepLog is the log of testJob whose failed step has these lines.
 func failedStepLog(lines ...string) string {
-	log := "2026-12-19T10:00:00.1000000Z Set up\n2026-12-19T10:00:05.5000000Z ##[group]Run go test ./...\n" +
+	log := "2026-12-19T10:00:00.1000000Z Set up\n2026-12-19T10:00:02.5000000Z ##[group]Run actions/checkout@v5\n" +
+		"2026-12-19T10:00:05.5000000Z ##[group]Run go test ./...\n" +
 		"2026-12-19T10:00:05.6000000Z ##[endgroup]\n"
 	for _, line := range lines {
 		log += "2026-12-19T10:00:09.0000000Z " + line + "\n"

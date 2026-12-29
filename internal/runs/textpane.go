@@ -19,11 +19,12 @@ type textPane struct {
 	lastJump jump
 }
 
-// jump is where the last jump to an error or a search match took the pane.
+// jump is where the pane was last taken: to an error or a search match, or just to a line.
 type jump struct {
-	what   string // "error", "match"
-	index  int
-	offset int // the pane's offset right after the jump
+	what   string // "error", "match", or "line" for any other
+	index  int    // among the errors or the matches
+	line   int
+	offset int // the pane's offset right after the jump: it has been scrolled since if it is another
 }
 
 func newTextPane() textPane {
@@ -43,12 +44,22 @@ func (p *textPane) setLines(keepOffset bool) {
 	} else {
 		p.viewport.GotoTop()
 		p.viewport.SetXOffset(0)
+		p.lastJump = jump{}
 	}
-	p.lastJump = jump{}
+	p.forgetIndex()
 }
 
 func (p *textPane) clearSearch() {
-	p.query, p.matches, p.lastJump = "", nil, jump{}
+	p.query, p.matches = "", nil
+	p.forgetIndex()
+}
+
+// forgetIndex makes the next jump start from the top of the pane, as the errors or the matches may be others. The line
+// last jumped to stays known.
+func (p *textPane) forgetIndex() {
+	if p.lastJump.what != "" {
+		p.lastJump.what = "line"
+	}
 }
 
 // highlight marks the matches of the search in a line about to be added to the text.
@@ -81,7 +92,7 @@ func (p *textPane) jumpTo(lines []int, delta int, what string) (int, bool) {
 	}
 	next = (next%n + n) % n
 	p.scrollToLine(lines[next], 1)
-	p.lastJump = jump{what: what, index: next, offset: p.viewport.YOffset()}
+	p.lastJump.what, p.lastJump.index = what, next
 	return next, true
 }
 
@@ -90,24 +101,51 @@ func (p *textPane) jumpToTitle(titles []int, delta int) {
 	if len(titles) == 0 {
 		return
 	}
-	top := p.lineAtTop()
+	at := p.currentLine()
 	target := titles[0]
 	if delta > 0 {
 		target = titles[len(titles)-1]
 		for _, line := range titles {
-			if line > top {
+			if line > at {
 				target = line
 				break
 			}
 		}
 	} else {
 		for _, line := range titles {
-			if line < top {
+			if line < at {
 				target = line
 			}
 		}
 	}
 	p.scrollToLine(target, 0)
+}
+
+// scroll handles the keys that scroll up and down, and reports whether key is one of them. The pane is then no longer
+// where it jumped to, even if the whole text fits and nothing moved.
+func (p *textPane) scroll(key string) bool {
+	switch key {
+	case "up", "k":
+		p.viewport.ScrollUp(1)
+	case "down", "j":
+		p.viewport.ScrollDown(1)
+	case "pgup", "ctrl+b", "b":
+		p.viewport.PageUp()
+	case "pgdown", "ctrl+f", "f", "space":
+		p.viewport.PageDown()
+	case "ctrl+u", "u":
+		p.viewport.HalfPageUp()
+	case "ctrl+d", "d":
+		p.viewport.HalfPageDown()
+	case "home", "g":
+		p.viewport.GotoTop()
+	case "end", "G":
+		p.viewport.GotoBottom()
+	default:
+		return false
+	}
+	p.lastJump = jump{}
+	return true
 }
 
 // contextLines is how many lines are kept above a line jumped to, as context.
@@ -118,7 +156,13 @@ func (p *textPane) scrollToLine(line, context int) {
 	if context > 0 {
 		context = min(contextLines, p.viewport.Height()/3)
 	}
-	p.viewport.SetYOffset(p.visualLine(max(0, line-context)))
+	p.jumpBelow(line, context)
+}
+
+// jumpBelow scrolls so that line is above lines below the top of the pane, or as near as the text's ends allow.
+func (p *textPane) jumpBelow(line, above int) {
+	p.viewport.SetYOffset(p.visualLine(max(0, line-above)))
+	p.lastJump = jump{what: "line", line: line, offset: p.viewport.YOffset()}
 }
 
 // rows returns how many rows of the pane a line takes when long lines are wrapped.
@@ -154,6 +198,15 @@ func (p *textPane) lineAtTop() int {
 		}
 	}
 	return len(p.lines)
+}
+
+// currentLine returns the index of the line last jumped to, or once the pane has been scrolled, of the one at its top:
+// a jump to a line near the end of the text doesn't bring it to the top.
+func (p *textPane) currentLine() int {
+	if p.lastJump.what != "" && p.lastJump.offset == p.viewport.YOffset() {
+		return p.lastJump.line
+	}
+	return p.lineAtTop()
 }
 
 // padForGutter lengthens the longest line by the width of the line numbers: the viewport doesn't count them when it

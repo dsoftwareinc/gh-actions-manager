@@ -21,6 +21,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"v", "view the run's workflow file, or the log again"},
 			{"F", "list the failed jobs' errors, or the log again"},
 			{"y", "copy the selected run's URL to the clipboard"},
+			{"Y", "copy the log of the step"},
 			{"{ }", "previous, next attempt of the run"},
 			{"a", "approve or reject the run's deployments"},
 			{"ctrl+r", "re-run the run, its failed jobs or one job"},

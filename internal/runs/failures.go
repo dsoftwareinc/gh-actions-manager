@@ -509,7 +509,7 @@ func (v *runsView) reveal() {
 	switch {
 	case target.err >= 0 && target.err < len(v.errorLines):
 		v.revealLine(v.errorLines[target.err])
-		v.lastJump = jump{what: "error", index: target.err, offset: v.viewport.YOffset()} // e goes on from it
+		v.lastJump.what, v.lastJump.index = "error", target.err // e goes on from it
 	case isStep:
 		v.scrollToLine(line, 0)
 	default:

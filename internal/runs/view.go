@@ -794,6 +794,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.toggleFailures()
 	case "y":
 		return v.copyRunURL()
+	case "Y":
+		return v.copyStep()
 	case "{":
 		return v.moveAttempt(-1)
 	case "}":
@@ -885,6 +887,9 @@ func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
 	case p == paneLog:
 		p := v.text()
 		p.viewport, _ = p.viewport.Update(m)
+		if delta != 0 {
+			p.lastJump = jump{}
+		}
 		return nil
 	case delta == 0:
 		return nil
@@ -1071,24 +1076,11 @@ func (v *runsView) handleLogKey(key string) tea.Cmd {
 	if v.failuresShown {
 		return v.handleFailuresKey(key)
 	}
+	if v.text().scroll(key) {
+		return nil
+	}
 	lv := &v.text().viewport
 	switch key {
-	case "up", "k":
-		lv.ScrollUp(1)
-	case "down", "j":
-		lv.ScrollDown(1)
-	case "pgup", "ctrl+b", "b":
-		lv.PageUp()
-	case "pgdown", "ctrl+f", "f", "space":
-		lv.PageDown()
-	case "ctrl+u", "u":
-		lv.HalfPageUp()
-	case "ctrl+d", "d":
-		lv.HalfPageDown()
-	case "home", "g":
-		lv.GotoTop()
-	case "end", "G":
-		lv.GotoBottom()
 	case "left", "h":
 		lv.ScrollLeft(8)
 	case "right", "l":
@@ -1212,7 +1204,7 @@ func (v *runsView) revealFailure() {
 }
 
 func (v *runsView) revealLine(line int) {
-	v.viewport.SetYOffset(v.visualLine(max(0, line-v.viewport.Height()*2/3)))
+	v.jumpBelow(line, v.viewport.Height()*2/3)
 }
 
 func (v *runsView) clampRuns() {
