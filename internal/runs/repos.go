@@ -146,9 +146,10 @@ func isForProgram(msg tea.Msg) bool {
 func (t *reposView) deliver(repo int, msg tea.Msg) tea.Cmd {
 	view := t.repos[repo].view
 	_, cmd := view.Update(msg)
-	if view.hidden && view.told != "" {
-		t.current().status, view.told = view.told+" in "+view.repo, ""
+	for _, text := range view.untold {
+		t.current().say(text + " in " + view.repo)
 	}
+	view.untold = nil
 	t.followFeed()
 	return wrapCmd(repo, cmd)
 }

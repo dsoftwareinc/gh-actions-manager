@@ -57,7 +57,8 @@ type runsView struct {
 
 	marks      map[int64]*mark // the runs to tell the user about, by ID (see notify.go)
 	markStatus string          // the status that marking a run left
-	told       string          // what the last message told about marked runs
+	told       string          // what the footer last said of marked runs
+	untold     []string        // what happened to marked runs while hidden, for the footer that shows
 	canNotify  *bool           // whether the terminal shows notifications, nil until it says so
 	alerter    alerter
 
@@ -376,7 +377,6 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		v.deferred = append(v.deferred, msg)
 		return v, nil
 	}
-	v.told = ""
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		v.width, v.height = msg.Width, msg.Height

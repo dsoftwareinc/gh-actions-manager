@@ -287,6 +287,22 @@ func TestFeedOpensTheRun(t *testing.T) {
 	}
 }
 
+func TestFeedOpensTheLatestAttempt(t *testing.T) {
+	fake := newAttemptsAPI()
+	fake.Runs["owner/repo"][0].Conclusion = "failure"
+	fake.Runs["o/b"] = nil
+	tr := newTestRepos(t, fake, runsViewOptions{}, 160, 30, "owner/repo", "o/b")
+	tr.press("{")
+	if view := tr.repos[0].view; view.attempt != 2 {
+		t.Fatalf("attempt %d", view.attempt)
+	}
+	tr.openFeed()
+	tr.press("g", "enter")
+	if view := tr.repos[0].view; tr.feedShown || view.jobsRunID != 1 || view.attempt != 0 || len(view.jobs) != 2 {
+		t.Errorf("list %v, attempt %d of run %d, %d jobs", tr.feedShown, view.attempt, view.jobsRunID, len(view.jobs))
+	}
+}
+
 func TestFeedKeys(t *testing.T) {
 	fake := newReposAPI()
 	fake.Runs["o/a"] = manyRuns(40)

@@ -132,14 +132,27 @@ func (v *runsView) markedRunLoaded(msg markedRunMsg) tea.Cmd {
 	case msg.err != nil:
 		return nil // the next refresh asks again
 	}
+	if olderThan(msg.run, m.run) {
+		return nil
+	}
+	i := slices.IndexFunc(v.runs, func(r github.WorkflowRun) bool { return r.ID == msg.id })
+	if i >= 0 && !olderThan(msg.run, v.runs[i]) {
+		v.runs = slices.Clone(v.runs) // a request may be reading them
+		v.runs[i] = msg.run
+	}
 	return v.checkMark(msg.run)
+}
+
+// olderThan reports whether a run is as it was before other, the same run: answers can cross.
+func olderThan(run, other github.WorkflowRun) bool {
+	return cmp.Or(cmp.Compare(run.RunAttempt, other.RunAttempt), run.UpdatedAt.Compare(other.UpdatedAt)) < 0
 }
 
 // checkMark compares a run with its mark, if it has one, and tells the user if it has completed or now waits.
 func (v *runsView) checkMark(run github.WorkflowRun) tea.Cmd {
 	m := v.marks[run.ID]
-	if m == nil || cmp.Or(cmp.Compare(run.RunAttempt, m.run.RunAttempt), run.UpdatedAt.Compare(m.run.UpdatedAt)) < 0 {
-		return nil // not marked, or older than what is known: answers can cross
+	if m == nil || olderThan(run, m.run) {
+		return nil
 	}
 	waited := m.run.Status == "waiting"
 	m.run = run
@@ -158,16 +171,22 @@ func (v *runsView) checkMark(run github.WorkflowRun) tea.Cmd {
 	return v.alert(tea.Notification{Title: title, Body: body, OnlyWhenUnfocused: true})
 }
 
-// tell says what happened to a marked run in the footer, after what it says of others that loaded with it. That of a
-// hidden view isn't seen: the reposView shows it in the footer of the repository shown.
+// tell says what happened to a marked run. The footer of a hidden view isn't seen: the reposView says it in the one
+// that is.
 func (v *runsView) tell(text string) {
-	if v.told != "" {
-		text = v.told + ", " + text
+	if v.hidden {
+		v.untold = append(v.untold, text)
+		return
 	}
-	v.told = text
-	if !v.hidden {
-		v.status = text
+	v.say(text)
+}
+
+// say shows what happened to a marked run in the footer, before what it still says of others.
+func (v *runsView) say(text string) {
+	if v.told != "" && v.status == v.told {
+		text += ", " + v.told
 	}
+	v.status, v.told = text, text
 }
 
 // resultWords says how a run ended, after its name.

@@ -248,8 +248,70 @@ func TestSeveralMarkedRunsFinish(t *testing.T) {
 	finish(fake, "failure")
 	fake.Runs["owner/repo"][2].Status, fake.Runs["owner/repo"][2].Conclusion = "completed", "success"
 	tv.run(tv.loadRuns())
-	if len(told.sent) != 2 || footer(tv) != "CI #11 failed, CI #10 passed" {
+	if len(told.sent) != 2 || footer(tv) != "CI #10 passed, CI #11 failed" {
 		t.Errorf("told %v, footer %q", told.titles(), footer(tv))
+	}
+}
+
+func TestMarkedRunsFinishInTurn(t *testing.T) {
+	tv := newMarkView(t, newTestRunsAPI(), &alerts{})
+	finished := func(id int64, conclusion string) {
+		run := testRuns()[1]
+		run.ID, run.RunNumber = id, int(id)+100
+		tv.marks[id] = &mark{run: run}
+		run.Status, run.Conclusion = "completed", conclusion
+		tv.send(markedRunMsg{id: id, run: run})
+	}
+	finished(3, "failure")
+	finished(4, "success")
+	if want := "CI #104 passed, CI #103 failed"; footer(tv) != want {
+		t.Errorf("footer %q, want %q", footer(tv), want)
+	}
+	tv.press("down")
+	finished(5, "success")
+	if want := "CI #105 passed"; footer(tv) != want {
+		t.Errorf("after a key: footer %q, want %q", footer(tv), want)
+	}
+}
+
+func TestMarkedRunsOfHiddenRepositories(t *testing.T) {
+	fake := newReposAPI()
+	fake.Runs["o/a"], fake.Runs["o/b"] = testRuns(), testRuns()
+	told := &alerts{}
+	tr := newTestRepos(t, fake, runsViewOptions{alerter: told.alerter()}, 160, 30, "o/a", "o/b", "o/c")
+	finished := func(repo int, conclusion string) {
+		run := testRuns()[1]
+		tr.repos[repo].view.marks[2] = &mark{run: run}
+		run.Status, run.Conclusion = "completed", conclusion
+		tr.send(repoMsg{repo: repo, msg: markedRunMsg{id: 2, run: run}})
+	}
+	tr.press("<") // o/c
+	finished(0, "failure")
+	finished(1, "success")
+	if want := "CI #11 passed in o/b, CI #11 failed in o/a"; strings.TrimSpace(tr.footer()) != want {
+		t.Errorf("footer %q, want %q", tr.footer(), want)
+	}
+	if r := tr.repos[0].view.runs[1]; r.Conclusion != "failure" {
+		t.Errorf("the run is still %s in the list", r.Status)
+	}
+	tr.press("<") // o/b
+	finished(1, "success")
+	tr.press("<") // o/a, where nothing was told since
+	tr.send(repoMsg{repo: 1, msg: tea.WindowSizeMsg{Width: 160, Height: 30}})
+	if strings.Contains(tr.footer(), "CI #11 passed") {
+		t.Errorf("an old message came back: footer %q", tr.footer())
+	}
+}
+
+func TestMarkedRunLoadedLate(t *testing.T) { // after a refresh that knows more
+	tv := newMarkView(t, newTestRunsAPI(), &alerts{})
+	old := tv.runs[1]
+	tv.marks[2] = &mark{run: old}
+	tv.runs = slices.Clone(tv.runs)
+	tv.runs[1].Status, tv.runs[1].UpdatedAt = "waiting", old.UpdatedAt.Add(time.Minute)
+	tv.send(markedRunMsg{id: 2, run: old})
+	if tv.runs[1].Status != "waiting" {
+		t.Errorf("the list went back to %+v", tv.runs[1])
 	}
 }
 

@@ -349,6 +349,22 @@ func TestRefreshReachesUnfinishedRuns(t *testing.T) {
 	}
 }
 
+func TestRefreshStopsPastTheRunsKnown(t *testing.T) {
+	fake := manyRunsAPI(5000)
+	fake.Runs["owner/repo"][199].Status = "waiting"
+	tv := loadedView(t, fake, 50, 200)
+	calls := len(fake.RunPages())
+	fake.Runs["owner/repo"] = slices.Delete(slices.Clone(fake.Runs["owner/repo"]), 199, 200)
+	tv.send(refreshTickMsg{})
+	wantRuns(t, tv, fake, 199)
+	if pages := fake.RunPages()[calls:]; !slices.Equal(pages, []int{1, 2}) {
+		t.Errorf("%d pages read, up to %d", len(pages), slices.Max(pages))
+	}
+	if tv.runsEnd || tv.runsTotal != 4999 {
+		t.Errorf("end %v, %d runs", tv.runsEnd, tv.runsTotal)
+	}
+}
+
 func TestRefreshWithAStatus(t *testing.T) {
 	fake := manyRunsAPI(250)
 	filter := runsFilter{RunFilter: github.RunFilter{Status: "in_progress"}}

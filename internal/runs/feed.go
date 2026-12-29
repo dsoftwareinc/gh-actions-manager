@@ -160,7 +160,7 @@ func repositoriesNoun(n int) string {
 	return "repositories"
 }
 
-// openFeedRun shows the repository of the run selected, on that run.
+// openFeedRun shows the repository of the run selected, on the latest attempt of that run.
 func (t *reposView) openFeedRun() tea.Cmd {
 	row, ok := t.selectedFeedRow()
 	if !ok {
@@ -169,7 +169,8 @@ func (t *reposView) openFeedRun() tea.Cmd {
 	view := t.repos[row.repo].view
 	view.selectRun(row.run.ID)
 	view.setFocus(paneRuns)
-	return t.show(row.repo)
+	show := t.show(row.repo)
+	return tea.Batch(show, wrapCmd(row.repo, view.showAttempt(0)))
 }
 
 func (t *reposView) handleFeedKey(msg tea.KeyPressMsg) tea.Cmd {

@@ -189,7 +189,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `{` `}`                     | Previous, next attempt of a run that was re-run                        |
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
-| `/`                         | In the runs: filter them by workflow, branch, pull request, status…    |
+| `/`                         | In the runs: filter them by workflow, branch, commit, pull request…    |
 | `d`                         | In the runs: run a workflow by hand                                    |
 | `/`, `n` `N`, `esc`         | In the log: search it, next, previous match, clear the search          |
 | `t`, `w`                    | Show the time of each log line, wrap long lines                        |
@@ -234,9 +234,10 @@ order. `enter` shows the one selected, `esc` goes back to the whole list.
 #### See what needs attention in all repositories
 
 `All repositories`, first in that list, shows the runs of every repository that wait for someone, failed or go on. A
-failure is left out once a later run of the same workflow, branch and event has passed. `enter` opens a run in its
-repository, and `r`, `enter` on `All repositories` goes back. It is made from the latest runs of each repository, 50
-unless `--limit` says otherwise and 100 at most, and refreshes every 4 intervals, or at once with `R`.
+failure is left out once a later run of the same workflow, branch and event has completed, unless that one was cancelled
+or skipped. `enter` opens a run in its repository, and `r`, `enter` on `All repositories` goes back. It is made from the
+latest runs of each repository, 50 unless `--limit` says otherwise and 100 at most, and refreshes every 4 intervals, or
+at once with `R`.
 
 ![Going from the list of the runs of all repositories to a failed one](docs/all-repos.gif)
 

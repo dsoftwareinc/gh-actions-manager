@@ -62,6 +62,18 @@ func lastKnown(runs, known []github.WorkflowRun) int {
 	return -1
 }
 
+// newerRuns returns how many of runs come before those older than every one known: all of them if none is known.
+func newerRuns(runs, known []github.WorkflowRun) int {
+	if len(known) == 0 {
+		return len(runs)
+	}
+	oldest := known[len(known)-1].ID
+	if i := slices.IndexFunc(runs, func(r github.WorkflowRun) bool { return r.ID < oldest }); i >= 0 { // IDs go up
+		return i
+	}
+	return len(runs)
+}
+
 // appendRuns adds to runs those of more it doesn't have, as the runs shift from a page to the next when others start.
 func appendRuns(runs, more []github.WorkflowRun) []github.WorkflowRun {
 	have := make(map[int64]bool, len(runs))
@@ -102,6 +114,10 @@ func refreshRuns(api github.API, repo string, filter github.RunFilter, limit int
 		}
 	}
 	for page := limit/runsPerPage + 1; ; page++ {
+		if n := newerRuns(runs, known); n < len(runs) { // those known that GitHub didn't give are gone
+			n = max(n, limit)
+			return runsList{runs[:n], n, total}, nil
+		}
 		joined, ok := joinRuns(runs, known)
 		if ok && lastKnown(runs, known) >= unfinished ||
 			!ok && page > limit/runsPerPage+maxPages ||
