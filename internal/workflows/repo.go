@@ -23,9 +23,9 @@ type repository interface {
 	String() string
 	IsRemote() bool
 	WorkflowPaths() ([]string, error)
-	// ReadWorkflow returns the content of a workflow, or an error wrapping fs.ErrNotExist if there is none.
-	ReadWorkflow(path string) ([]byte, error)
-	WriteWorkflow(path string, content []byte, commitMsg string) error
+	// ReadFile returns the content of a file, or an error wrapping fs.ErrNotExist if there is none.
+	ReadFile(path string) ([]byte, error)
+	WriteFile(path string, content []byte, commitMsg string) error
 	// ResolveWorkflow turns a workflow given on the command line (a path or a bare file name) into a path.
 	ResolveWorkflow(arg string) string
 }
@@ -99,11 +99,11 @@ func (r localRepo) abs(p string) string {
 	return filepath.Join(r.root, filepath.FromSlash(p))
 }
 
-func (r localRepo) ReadWorkflow(p string) ([]byte, error) {
+func (r localRepo) ReadFile(p string) ([]byte, error) {
 	return os.ReadFile(r.abs(p))
 }
 
-func (r localRepo) WriteWorkflow(p string, content []byte, _ string) error {
+func (r localRepo) WriteFile(p string, content []byte, _ string) error {
 	file := r.abs(p)
 	info, err := os.Stat(file)
 	if err != nil {
@@ -161,7 +161,7 @@ func (r *remoteRepo) WorkflowPaths() ([]string, error) {
 	return paths, nil
 }
 
-func (r *remoteRepo) ReadWorkflow(p string) ([]byte, error) {
+func (r *remoteRepo) ReadFile(p string) ([]byte, error) {
 	content, sha, err := r.api.GetFile(r.name, p)
 	if errors.Is(err, github.ErrNotFound) {
 		return nil, fmt.Errorf("%s in %s: %w", p, r.name, fs.ErrNotExist)
@@ -175,12 +175,12 @@ func (r *remoteRepo) ReadWorkflow(p string) ([]byte, error) {
 	return content, nil
 }
 
-func (r *remoteRepo) WriteWorkflow(p string, content []byte, commitMsg string) error {
+func (r *remoteRepo) WriteFile(p string, content []byte, commitMsg string) error {
 	r.mu.Lock()
 	sha, ok := r.shas[p]
 	r.mu.Unlock()
 	if !ok {
-		if _, err := r.ReadWorkflow(p); err != nil {
+		if _, err := r.ReadFile(p); err != nil {
 			return err
 		}
 		r.mu.Lock()

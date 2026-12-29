@@ -142,21 +142,21 @@ func TestLocalWorkflowPathsWithoutWorkflowsDir(t *testing.T) {
 	}
 }
 
-func TestLocalReadWriteWorkflow(t *testing.T) {
+func TestLocalReadWriteFile(t *testing.T) {
 	root := newLocalRepo(t)
 	repo := localRepo{root: root}
-	content, err := repo.ReadWorkflow(".github/workflows/ci.yml")
+	content, err := repo.ReadFile(".github/workflows/ci.yml")
 	if err != nil || string(content) != sampleWorkflow {
 		t.Fatalf("got %q, %v", content, err)
 	}
 	updated := "name: Ünïcödé CI\n"
-	if err := repo.WriteWorkflow(".github/workflows/ci.yml", []byte(updated), "ignored"); err != nil {
+	if err := repo.WriteFile(".github/workflows/ci.yml", []byte(updated), "ignored"); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, filepath.Join(root, ".github", "workflows", "ci.yml")); got != updated {
 		t.Errorf("got %q, want %q", got, updated)
 	}
-	if _, err := repo.ReadWorkflow(".github/workflows/missing.yml"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := repo.ReadFile(".github/workflows/missing.yml"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("reading a missing workflow returned %v, want fs.ErrNotExist", err)
 	}
 }
@@ -200,15 +200,15 @@ func TestRemoteRepo(t *testing.T) {
 		t.Errorf("got %v, want %v", paths, want)
 	}
 
-	content, err := repo.ReadWorkflow(".github/workflows/ci.yml")
+	content, err := repo.ReadFile(".github/workflows/ci.yml")
 	if err != nil || string(content) != sampleWorkflow {
 		t.Fatalf("got %q, %v", content, err)
 	}
-	if err := repo.WriteWorkflow(".github/workflows/ci.yml", []byte("updated"), "chore: update"); err != nil {
+	if err := repo.WriteFile(".github/workflows/ci.yml", []byte("updated"), "chore: update"); err != nil {
 		t.Fatal(err)
 	}
 	// Writing a workflow that wasn't read first fetches its SHA.
-	if err := repo.WriteWorkflow(".github/workflows/a.yaml", []byte("updated a"), "chore: update"); err != nil {
+	if err := repo.WriteFile(".github/workflows/a.yaml", []byte("updated a"), "chore: update"); err != nil {
 		t.Fatal(err)
 	}
 	want := []githubtest.FilePut{
@@ -220,7 +220,7 @@ func TestRemoteRepo(t *testing.T) {
 	if !slices.Equal(api.Puts, want) {
 		t.Errorf("got puts %v, want %v", api.Puts, want)
 	}
-	if _, err := repo.ReadWorkflow(".github/workflows/missing.yml"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := repo.ReadFile(".github/workflows/missing.yml"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("reading a missing workflow returned %v, want fs.ErrNotExist", err)
 	}
 }

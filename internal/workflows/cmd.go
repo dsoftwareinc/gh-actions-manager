@@ -89,13 +89,13 @@ func openRepoArg(a *cmdutil.App) (repository, error) {
 
 // loadWorkflows reads and parses all workflows of a repository, skipping those that can't be read or parsed. It also
 // returns how many it skipped.
-func loadWorkflows(a *cmdutil.App, repo repository) (workflows []workflow, skipped int, err error) {
+func loadWorkflows(a *cmdutil.App, repo repository) (workflows []usesFile, skipped int, err error) {
 	paths, err := repo.WorkflowPaths()
 	if err != nil {
 		return nil, 0, err
 	}
 	for _, p := range paths {
-		content, err := repo.ReadWorkflow(p)
+		content, err := repo.ReadFile(p)
 		if errors.Is(err, fs.ErrNotExist) {
 			a.Log.Warnf("Workflow %s not found in %s", p, repo)
 			skipped++
@@ -113,7 +113,7 @@ func loadWorkflows(a *cmdutil.App, repo repository) (workflows []workflow, skipp
 		if name == "" {
 			name = p
 		}
-		workflows = append(workflows, workflow{Path: p, Name: name, Uses: uses, Content: content})
+		workflows = append(workflows, usesFile{Path: p, Name: name, Uses: uses, Content: content})
 	}
 	return workflows, skipped, nil
 }
@@ -167,7 +167,7 @@ func runListActions(a *cmdutil.App, arg string, asJSON bool) error {
 		return err
 	}
 	p := repo.ResolveWorkflow(arg)
-	content, err := repo.ReadWorkflow(p)
+	content, err := repo.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		paths, _ := repo.WorkflowPaths()
 		return fmt.Errorf("workflow %s not found in %s, possible values: %s", arg, repo, strings.Join(paths, ", "))
@@ -273,7 +273,7 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 		if bytes.Equal(newContent, wf.Content) {
 			continue
 		}
-		if err := repo.WriteWorkflow(wf.Path, newContent, opts.commitMsg); err != nil {
+		if err := repo.WriteFile(wf.Path, newContent, opts.commitMsg); err != nil {
 			return fmt.Errorf("updating %s: %w", wf.Path, err)
 		}
 		updated++
@@ -298,7 +298,7 @@ func skippedError(skipped int) error {
 	return fmt.Errorf("%d workflows could not be checked", skipped)
 }
 
-func printVersions(a *cmdutil.App, workflows []workflow, versions map[string][]actionVersion) {
+func printVersions(a *cmdutil.App, workflows []usesFile, versions map[string][]actionVersion) {
 	nameWidth, versionWidth := 0, 0
 	for _, actions := range versions {
 		for _, v := range actions {

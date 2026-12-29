@@ -8,8 +8,8 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// workflow is a parsed workflow file.
-type workflow struct {
+// usesFile is a parsed file that uses actions: a workflow, or an action of the repository.
+type usesFile struct {
 	Path    string   // slash-separated, relative to the repository root
 	Name    string   // the workflow's name, or Path when it has none
 	Uses    []string // `uses` values of its steps and jobs, without duplicates, in order of appearance
