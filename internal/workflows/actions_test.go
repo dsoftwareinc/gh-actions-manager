@@ -31,7 +31,8 @@ func TestLoadActions(t *testing.T) {
 		warnings []string // parts of the warnings, one each
 	}{
 		{name: "nested", files: map[string]string{ci: usingWorkflow("./" + b),
-			b + "/action.yml": compositeAction("B", "./"+a), a + "/action.yaml": compositeAction("A")}, want: []string{a + "/action.yaml", b + "/action.yml"}},
+			b + "/action.yml": compositeAction("B", "./"+a), a + "/action.yaml": compositeAction("A")},
+			want: []string{a + "/action.yaml", b + "/action.yml"}},
 		{name: "each other", files: map[string]string{ci: usingWorkflow("./" + a),
 			a + "/action.yml": compositeAction("A", "./"+b), b + "/action.yml": compositeAction("B", "./"+a)},
 			want: []string{a + "/action.yml", b + "/action.yml"}},

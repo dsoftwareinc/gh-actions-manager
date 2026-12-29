@@ -63,7 +63,8 @@ func NewCmds(a *cmdutil.App) []*cobra.Command {
 		Short: "List actions in a workflow",
 		Long: `List actions in a workflow.
 
-WORKFLOW is a path to the workflow file, or its file name in .github/workflows.`,
+WORKFLOW is a path to the workflow file, or its file name in .github/workflows. It can also be one of the repository's
+own actions: the path of its file or of its folder.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error { return runListActions(a, args[0], listActionsJSON) },
 	}
@@ -163,13 +164,30 @@ func runListWorkflows(a *cmdutil.App, asJSON bool) error {
 	return nil
 }
 
+// readNamed reads the file that p, from the command line, names: the file at p, or that of the action in the folder p.
+// It returns the file's path.
+func readNamed(repo repository, p string) (string, []byte, error) {
+	if !isYAMLFile(p) {
+		file, content, err := repo.ReadAction(p)
+		// A file can have any name, and be anywhere on this computer.
+		if err == nil || !errors.Is(err, fs.ErrNotExist) && repo.IsRemote() {
+			return file, content, err
+		}
+		if content, fileErr := repo.ReadFile(p); fileErr == nil || !errors.Is(fileErr, fs.ErrNotExist) {
+			return p, content, fileErr
+		}
+		return p, nil, err
+	}
+	content, err := repo.ReadFile(p)
+	return p, content, err
+}
+
 func runListActions(a *cmdutil.App, arg string, asJSON bool) error {
 	repo, err := openRepoArg(a)
 	if err != nil {
 		return err
 	}
-	p := repo.ResolveWorkflow(arg)
-	content, err := repo.ReadFile(p)
+	p, content, err := readNamed(repo, repo.ResolveWorkflow(arg))
 	if errors.Is(err, fs.ErrNotExist) {
 		paths, _ := repo.WorkflowPaths()
 		return fmt.Errorf("workflow %s not found in %s, possible values: %s", arg, repo, strings.Join(paths, ", "))
@@ -177,8 +195,12 @@ func runListActions(a *cmdutil.App, arg string, asJSON bool) error {
 	if err != nil {
 		return err
 	}
-	_, uses, err := parseWorkflow(content)
-	if err != nil {
+	var uses []string
+	if isActionFile(p) {
+		if _, uses, _, err = parseAction(content); err != nil {
+			return fmt.Errorf("%s is not a valid action: %w", p, err)
+		}
+	} else if _, uses, err = parseWorkflow(content); err != nil {
 		return fmt.Errorf("%s is not a valid workflow: %w", p, err)
 	}
 	if asJSON {

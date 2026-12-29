@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -35,7 +36,8 @@ type repository interface {
 	// ReadAction returns the path and the content of the file of the action in dir. The error wraps fs.ErrNotExist if
 	// there is none, and errOutsideRepo if dir or a symbolic link leaves the repository, whose files are never read.
 	ReadAction(dir string) (p string, content []byte, err error)
-	// ResolveWorkflow turns a workflow given on the command line (a path or a bare file name) into a path.
+	// ResolveWorkflow turns a workflow or an action given on the command line into a path: that of a file, given by
+	// its path or, in .github/workflows, by its bare name, or that of an action's folder.
 	ResolveWorkflow(arg string) string
 }
 
@@ -109,7 +111,11 @@ func (r localRepo) abs(p string) string {
 }
 
 func (r localRepo) ReadFile(p string) ([]byte, error) {
-	return os.ReadFile(r.abs(p))
+	content, err := os.ReadFile(r.abs(p))
+	if info, statErr := os.Stat(r.abs(p)); err != nil && statErr == nil && info.IsDir() {
+		return nil, fmt.Errorf("%s is a folder: %w", p, fs.ErrNotExist)
+	}
+	return content, err
 }
 
 func (r localRepo) WriteFile(p string, content []byte, _ string) error {
@@ -151,11 +157,11 @@ func (r localRepo) ReadAction(dir string) (string, []byte, error) {
 }
 
 // ResolveWorkflow looks for arg relative to the current directory, then to the repository root, then in
-// .github/workflows.
+// .github/workflows. A folder counts if it has an action's file.
 func (r localRepo) ResolveWorkflow(arg string) string {
 	for _, candidate := range []string{arg, r.abs(arg), r.abs(path.Join(workflowsDir, filepath.ToSlash(arg)))} {
 		info, err := os.Stat(candidate)
-		if err != nil || info.IsDir() {
+		if err != nil || info.IsDir() && !hasAction(candidate) {
 			continue
 		}
 		abs, err := filepath.Abs(candidate)
@@ -168,6 +174,14 @@ func (r localRepo) ResolveWorkflow(arg string) string {
 		return abs
 	}
 	return arg
+}
+
+// hasAction reports whether a local folder has an action's file.
+func hasAction(dir string) bool {
+	return slices.ContainsFunc(actionFiles, func(name string) bool {
+		info, err := os.Stat(filepath.Join(dir, name))
+		return err == nil && info.Mode().IsRegular()
+	})
 }
 
 type remoteRepo struct {
@@ -245,6 +259,9 @@ func (r *remoteRepo) ReadAction(dir string) (string, []byte, error) {
 
 func (r *remoteRepo) ResolveWorkflow(arg string) string {
 	p := strings.TrimPrefix(filepath.ToSlash(arg), "./")
+	if p == "" || p == "." {
+		return "."
+	}
 	if !strings.Contains(p, "/") {
 		return path.Join(workflowsDir, p)
 	}

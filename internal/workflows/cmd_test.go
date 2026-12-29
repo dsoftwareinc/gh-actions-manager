@@ -518,3 +518,72 @@ func TestVerbosity(t *testing.T) {
 		t.Errorf("-v: stderr = %q", res.stderr)
 	}
 }
+
+func TestListActionsOfAnAction(t *testing.T) {
+	files := setupFiles()
+	files["action.yml"] = compositeAction("Root", "actions/checkout@v3.5.0")
+	files["js/action.yml"] = javaScriptAction
+	files["ci.yml/README.md"] = "a folder named as a workflow"
+	root := newLocal(t, files).root
+	api := githubtest.NewFake()
+	for p, content := range files {
+		api.AddFile("owner/repo", p, content)
+	}
+	t.Chdir(t.TempDir())
+	const setup, checkout = "actions/setup-python@v4.0.0\n", "actions/checkout@v3.5.0\n"
+	for _, repo := range []string{root, "owner/repo"} {
+		for arg, want := range map[string]string{
+			setupAction: setup, ".github/actions/setup": setup, "./.github/actions/setup/": setup, "./": checkout,
+			".": checkout, "./action.yml": checkout, "js": "", "js/action.yml": "",
+			"ci.yml": "actions/checkout@v3.5.0\n./.github/actions/setup\n",
+		} {
+			if repo != root && (arg == "js" || arg == "./action.yml") {
+				continue // a name without a folder is a workflow's there, as nothing says what is in the repository
+			}
+			res := runCmd(t, api, "", "--repo", repo, "list-actions", arg)
+			if res.err != nil || res.stdout != want {
+				t.Errorf("%s, list-actions %s: stdout = %q, want %q; %v", repo, arg, res.stdout, want, res.err)
+			}
+			if repo == root && res.apiCreated {
+				t.Errorf("list-actions %s should not need the API", arg)
+			}
+		}
+		for arg, want := range map[string]string{
+			".github/actions/setup": `[{"name":"actions/setup-python","version":"v4.0.0","workflow":"` + setupAction + `"}]`,
+			"js/action.yml":         "[]",
+		} {
+			res := runCmd(t, api, "", "--repo", repo, "list-actions", arg, "--json")
+			if res.err != nil || res.stdout != want+"\n" {
+				t.Errorf("%s, list-actions %s --json: stdout = %q, want %q; %v", repo, arg, res.stdout, want, res.err)
+			}
+		}
+		res := runCmd(t, api, "", "--repo", repo, "list-actions", ".github/actions/missing")
+		if res.err == nil || !strings.Contains(res.err.Error(), "possible values: .github/workflows/ci.yml") {
+			t.Errorf("%s, a missing action: %v", repo, res.err)
+		}
+	}
+
+	outside := t.TempDir()
+	writeFile(t, filepath.Join(outside, "action.yml"), compositeAction("Outside"))
+	res := runCmd(t, api, "", "--repo", root, "list-actions", outside)
+	if res.err == nil || !strings.Contains(res.err.Error(), "outside the repository") {
+		t.Errorf("an action outside the repository: %v", res.err)
+	}
+}
+
+func TestListActionsPrefersTheCurrentFolder(t *testing.T) {
+	root := newLocal(t, setupFiles()).root
+	t.Chdir(filepath.Join(root, ".github", "actions"))
+	res := runCmd(t, githubtest.NewFake(), "", "list-actions", "setup")
+	if res.err != nil || res.stdout != "actions/setup-python@v4.0.0\n" {
+		t.Errorf("stdout = %q, %v", res.stdout, res.err)
+	}
+}
+
+func TestListActionsOfAFileWithAnotherName(t *testing.T) {
+	root := newLocal(t, map[string]string{"templates/ci.txt": sampleWorkflow}).root
+	res := runCmd(t, githubtest.NewFake(), "", "--repo", root, "list-actions", "templates/ci.txt")
+	if res.err != nil || !strings.HasPrefix(res.stdout, "actions/checkout@v3.5.0\n") {
+		t.Errorf("stdout = %q, %v", res.stdout, res.err)
+	}
+}

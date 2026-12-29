@@ -51,12 +51,15 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
 - **`internal/workflows`**: `update-actions`, `list-actions`, `list-workflows` (`NewCmds`).
   - `repo.go`: the `repository` interface with two implementations. `localRepo` reads/writes files under the git root
     found by walking up from `--repo`; `remoteRepo` (`--repo OWNER/REPO`) goes through the API and commits each
-    updated workflow. Workflow paths are always slash-separated and relative to the repo root.
+    updated file. Paths are always slash-separated and relative to the repo root. `ReadAction` finds the file of an
+    action in a folder, and refuses what leaves the repository, also through a symbolic link.
+  - `actions.go`: `loadActions` follows the workflows' `uses: ./path` references, and those of the composite actions it
+    finds, and looks at the root. Those actions are `usesFile`s, as workflows are, and share the rest of the way.
   - `updater.go`: `updater` resolves the latest release of each `uses:` reference, with bounded concurrency and a
     `memo` cache so each release and commit is fetched once. SemVer-ish tags are compared numerically
     (`compareVersions`, `--major-only` compares majors only); 40-char SHA pins are compared by commit date against
     the commit of the latest release.
-  - `workflow.go`: YAML parsing (`steps[].uses` in file order) and `applyUpdates`, which rewrites whole
+  - `workflow.go`: YAML parsing of workflows and actions (`steps[].uses` in file order) and `applyUpdates`, which rewrites whole
     `name@version` references only.
 - **`internal/runs`**: `runs` (`NewCmd`; `Run` refuses to start without a terminal).
   - `reponame.go`: `githubRepoName` turns `--repo` into OWNER/REPO; for a local clone, from its git remotes on the

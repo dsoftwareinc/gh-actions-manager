@@ -255,11 +255,15 @@ Next to the `runs` view, a few commands work on the workflow files of a reposito
 
 ### `update-actions`
 
-Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local workflow files are
-rewritten in place, and remote repositories get one commit per updated workflow.
+Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local files are rewritten in
+place, and remote repositories get one commit per updated file.
+
+It reads the repository's workflows, the composite actions of its own that they use (`uses: ./.github/actions/setup`),
+also through each other, and the action at its root if it has one.
 
 Use `--check` in CI to exit with status 1 when an update is available. This mode only reports changes. It also fails when
-a workflow can't be read or parsed, or when there are no workflows to check.
+a workflow or an action can't be parsed, or when there is nothing to check. A `./` action that isn't in the repository
+only gives a warning, as an earlier step may check it out.
 
 ```shell
 # Check for updates in the current repository
@@ -268,7 +272,7 @@ gh actions-manager update-actions
 # Fail a CI job if updates are available
 gh actions-manager update-actions --check
 
-# Apply updates to local workflow files
+# Apply updates to local workflows and actions
 gh actions-manager update-actions --update
 
 # Check and update a remote repository
@@ -278,7 +282,7 @@ gh actions-manager --repo OWNER/REPO update-actions --update
 gh actions-manager --repo OWNER/REPO update-actions --update --commit-msg "chore: update actions"
 ```
 
-The output lists the actions of each workflow:
+The output lists the actions that each workflow uses, then those of the repository's own actions:
 
 ```text
 GitHub Actions CLI, scanning repo in /path/to/repo
@@ -286,6 +290,8 @@ GitHub Actions CLI, scanning repo in /path/to/repo
 	actions/checkout                           v5 ==> v7.0.1
 	actions/setup-python                       v6 ==> v7.1.0
 	pypa/gh-action-pypi-publish        release/v1
+.github/actions/setup/action.yml (Set up the project):
+	actions/setup-node                         v6 ==> v7.1.0
 ```
 
 Actions with an `==>` have a newer version available.
@@ -319,7 +325,7 @@ Flags:
       --check[=true|false]    Exit with status 1 if any updates are available, without writing changes
       --commit-msg string     Commit message, only used for remote repos (default "chore(ci):update actions")
   -h, --help[=true|false]     help for update-actions
-  -u, --update[=true|false]   Update actions in workflows (remote repos: commit the changes, local repos: rewrite the files)
+  -u, --update[=true|false]   Update actions in workflows and in the repository's own actions (remote repos: commit the changes, local repos: rewrite the files)
 ```
 
 ### `list-workflows`
@@ -357,10 +363,12 @@ Flags:
 
 ### `list-actions`
 
-Lists every action and reusable workflow referenced in a workflow file, given by its path or its file name in `.github/workflows`.
+Lists every action and reusable workflow referenced in a workflow file, given by its path or its file name in
+`.github/workflows`, or in one of the repository's own composite actions, given by the path of its file or folder.
 
 ```shell
 gh actions-manager list-actions test.yml
+gh actions-manager list-actions .github/actions/setup
 gh actions-manager --repo OWNER/REPO list-actions .github/workflows/test.yml
 ```
 
@@ -370,7 +378,7 @@ actions/setup-python@v4
 release-drafter/release-drafter@v5
 ```
 
-With `--json`, prints the actions as a JSON array of objects with `name`, `version`, and `workflow` (the workflow's path).
+With `--json`, prints the actions as a JSON array of objects with `name`, `version`, and `workflow` (the path of the workflow or action).
 An action with no `@version`, such as a local action or a Docker image, has an empty `version`:
 
 ```shell

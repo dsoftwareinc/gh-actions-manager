@@ -6,6 +6,9 @@
   view in a float
 - `ctrl+r` in the `runs` view re-runs the selected run, its failed jobs or one job, and `x` cancels a run, or forces it
   when it doesn't stop
+- `update-actions` also checks the repository's own composite actions: those its workflows use, and the one at its root.
+  `--update` may now change files outside `.github/workflows`
+- `list-actions` takes the path of an action's file or folder
 
 ### 🐛 Bug Fixes
 
