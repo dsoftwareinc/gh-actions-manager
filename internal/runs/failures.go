@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 
 	"charm.land/bubbles/v2/viewport"
@@ -387,12 +388,130 @@ func (v *runsView) handleFailuresKey(key string) tea.Cmd {
 		l.selectNear(0, 1)
 	case "end", "G":
 		l.selectNear(len(l.rows)-1, -1)
+	case "left", "h":
+		l.pane.viewport.ScrollLeft(8)
+	case "right", "l":
+		l.pane.viewport.ScrollRight(8)
+	case "]":
+		l.selectJob(1)
+	case "[":
+		l.selectJob(-1)
+	case "n":
+		v.nextFailureMatch(1)
+	case "N":
+		v.nextFailureMatch(-1)
+	case "/":
+		return v.startSearch()
 	case "enter":
-		if r, ok := l.selectedRow(); ok && r.kind == rowMoreJobs {
-			return v.moreFailures()
-		}
+		return v.openFailure()
 	}
 	return nil
+}
+
+// selectJob selects the next (delta 1) or previous (-1) job's row, and stops at the last and the first.
+func (l *failuresList) selectJob(delta int) {
+	for i := l.selected + delta; i >= 0 && i < len(l.rows); i += delta {
+		if l.rows[i].kind == rowJob {
+			l.selected = i
+			l.showSelected()
+			return
+		}
+	}
+}
+
+// nextFailureMatch selects the next or previous match of the search. A line that can't be selected is found through
+// the row above it.
+func (v *runsView) nextFailureMatch(delta int) {
+	l := v.failures
+	p := &l.pane
+	n := len(p.matches)
+	if n == 0 {
+		v.status = "No match in this list"
+		return
+	}
+	row := func(line int) int {
+		for line > 0 && !l.rows[line].selectable() {
+			line--
+		}
+		return line
+	}
+	var next int
+	if last := p.lastJump; last.what == "match" && last.index < n && row(p.matches[last.index]) == l.selected {
+		next = last.index + delta
+	} else {
+		next = sort.SearchInts(p.matches, l.selected)
+		if delta < 0 {
+			next--
+		}
+	}
+	next = (next%n + n) % n
+	l.selected = row(p.matches[next])
+	l.showSelected()
+	p.lastJump = jump{what: "match", index: next}
+	v.status = fmt.Sprintf("Match %d of %d", next+1, n)
+}
+
+func (v *runsView) clickFailure(row int) {
+	l := v.failures
+	if i := l.pane.viewport.YOffset() + row; i < len(l.rows) && l.rows[i].selectable() {
+		l.selected = i
+		l.showSelected()
+	}
+}
+
+// logTarget is a place in a job's log to scroll to once it shows.
+type logTarget struct {
+	job  int64
+	err  int // index of the error, -1 for the step
+	step int
+}
+
+// openFailure shows the selected error in its job's log, or the step that failed for a job's row.
+func (v *runsView) openFailure() tea.Cmd {
+	r, ok := v.failures.selectedRow()
+	switch {
+	case !ok:
+		return nil
+	case r.kind == rowMoreJobs:
+		return v.moreFailures()
+	}
+	failure := v.failureCache[r.job.ID].failure
+	target := &logTarget{job: r.job.ID, err: -1, step: failure.step.Number}
+	switch r.kind {
+	case rowError:
+		target.err = failure.errors[r.err].index
+	case rowMoreErrors:
+		target.err = failure.errors[len(failure.errors)-1].index + 1
+	}
+	v.failuresShown, v.fileShown = false, false
+	v.awaited.selected = ""
+	v.selectJob(r.job.ID, 0)
+	v.jumpAfterLoad = target
+	cmd := v.jobSelectionChanged()
+	if v.jumpAfterLoad != nil && v.log != nil { // the log was shown already
+		v.reveal()
+	}
+	return cmd
+}
+
+// reveal scrolls the log that now shows to the failure opened from the list, else to its first error.
+func (v *runsView) reveal() {
+	target := v.jumpAfterLoad
+	v.jumpAfterLoad = nil
+	if target == nil || target.job != v.logJob.ID {
+		v.revealFailure()
+		return
+	}
+	line, isStep := v.stepLines[target.step]
+	switch {
+	case target.err >= 0 && target.err < len(v.errorLines):
+		v.revealLine(v.errorLines[target.err])
+		v.lastJump = jump{what: "error", index: target.err, offset: v.viewport.YOffset()} // e goes on from it
+	case isStep:
+		v.scrollToLine(line, 0)
+	default:
+		v.revealFailure()
+	}
 }
 
 // moreFailures lists the next failed jobs, and selects the first of them.

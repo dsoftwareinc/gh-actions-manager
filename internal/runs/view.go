@@ -100,6 +100,7 @@ type runsView struct {
 	failuresShown bool
 	failures      *failuresList           // of the selected run, nil until it is shown
 	failureCache  map[int64]failureResult // job ID -> what its log says
+	jumpAfterLoad *logTarget              // where to go in the log about to show, nil for its first error
 
 	artifacts    map[int64]artifactsSnapshot // run ID -> its artifacts
 	artifactList listCursor
@@ -523,7 +524,7 @@ func (v *runsView) logLoaded(msg logMsg) {
 	}
 	v.log, v.logErr = msg.log, nil
 	v.renderLog(false)
-	v.revealFailure()
+	v.reveal()
 }
 
 // runSelectionChanged shows the jobs of the newly selected run: at once if they are cached, and reloaded unless
@@ -589,6 +590,9 @@ func (v *runsView) showSelectedLog() tea.Cmd {
 		v.clearSearch()
 	}
 	v.logJob = j
+	if v.jumpAfterLoad != nil && v.jumpAfterLoad.job != j.ID {
+		v.jumpAfterLoad = nil
+	}
 	switch {
 	case same && (v.log != nil || v.logLoading || (v.logErr != nil && !statusChanged)):
 		if v.log == nil {
@@ -602,7 +606,7 @@ func (v *runsView) showSelectedLog() tea.Cmd {
 	if log, ok := v.logCache.get(j.ID); ok {
 		v.log, v.logErr = log, nil
 		v.renderLog(false)
-		v.revealFailure()
+		v.reveal()
 		return nil
 	}
 	v.logLoading, v.logErr = true, nil
@@ -815,12 +819,16 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 		return v.clickJob(col, row)
 	case paneArtifacts:
 		v.clickArtifact(row)
+	case paneLog:
+		if v.failuresShown {
+			v.clickFailure(row)
+		}
 	}
 	return nil
 }
 
 // handleWheel scrolls the pane under the pointer, without focusing it: a notch moves the selection of the runs or the
-// jobs by one, and the log scrolls as its viewport does, sideways too.
+// jobs, or of the list of failures, by one, and the log scrolls as its viewport does, sideways too.
 func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
 	delta := 0
 	switch m.Button {
@@ -841,6 +849,9 @@ func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
 		return nil
 	}
 	switch {
+	case p == paneLog && v.failuresShown && delta != 0 && !m.Mod.Contains(tea.ModShift):
+		v.failures.selectNear(v.failures.selected+delta, delta)
+		return nil
 	case p == paneLog:
 		p := v.text()
 		p.viewport, _ = p.viewport.Update(m)
@@ -1078,12 +1089,17 @@ func (v *runsView) handleLogKey(key string) tea.Cmd {
 	case "N":
 		v.jumpTo(v.text().matches, -1, "match")
 	case "/":
-		v.searching = true
-		v.search.SetValue(v.text().query)
-		v.search.CursorEnd()
-		return v.search.Focus()
+		return v.startSearch()
 	}
 	return nil
+}
+
+// startSearch gives the keyboard to the search of the log pane.
+func (v *runsView) startSearch() tea.Cmd {
+	v.searching = true
+	v.search.SetValue(v.text().query)
+	v.search.CursorEnd()
+	return v.search.Focus()
 }
 
 func (v *runsView) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
@@ -1103,6 +1119,8 @@ func (v *runsView) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 		case p.query == "":
 		case len(p.matches) == 0:
 			v.status = fmt.Sprintf("No match for %q", p.query)
+		case v.failuresShown:
+			v.nextFailureMatch(1)
 		default:
 			v.jumpTo(p.matches, 1, "match")
 		}
@@ -1158,7 +1176,10 @@ func (v *runsView) revealFailure() {
 	if !failed(v.logJob.Conclusion) || len(v.errorLines) == 0 {
 		return
 	}
-	line := v.errorLines[0]
+	v.revealLine(v.errorLines[0])
+}
+
+func (v *runsView) revealLine(line int) {
 	v.viewport.SetYOffset(v.visualLine(max(0, line-v.viewport.Height()*2/3)))
 }
 

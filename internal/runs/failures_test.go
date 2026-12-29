@@ -396,3 +396,169 @@ func TestFailuresOfAHiddenRepository(t *testing.T) {
 	tr.press("<")
 	wantInOrder(t, tr.screen(), "9 jobs", "boom 9")
 }
+
+// selectedText is the kind-independent text of the selected row of the list.
+func selectedText(tv *testView) string {
+	r, _ := tv.failures.selectedRow()
+	return strings.TrimSpace(ansi.Strip(r.text))
+}
+
+// newFailuresView shows the list of 3 failed jobs, the second with a context line, on a window whose list scrolls.
+func newFailuresView(t *testing.T, height int) (*githubtest.Fake, *testView) {
+	t.Helper()
+	fake := failedMatrixAPI(3)
+	fake.Logs[102] = failedStepLog("context of 2", "##[error]Process completed with exit code 1.")
+	tv := newTestView(t, fake, 160, height)
+	tv.press("F")
+	return fake, tv
+}
+
+func TestFailuresKeys(t *testing.T) {
+	_, tv := newFailuresView(t, 10)
+	step := func(want string, keys ...string) {
+		t.Helper()
+		tv.press(keys...)
+		if got := selectedText(tv); !strings.HasPrefix(got, want) {
+			t.Errorf("after %v: selected %q, want %q", keys, got, want)
+		}
+		i := tv.failures.selected - tv.failures.pane.viewport.YOffset()
+		if i < 0 || i >= tv.innerHeight(paneLog) {
+			t.Errorf("after %v: the selected row is on line %d of the pane", keys, i)
+		}
+	}
+	step("✗ test (1)")
+	step("boom 1", "down")
+	step("✗ test (2)", "down", "down")
+	step("Process completed", "down") // past the context
+	step("✗ test (2)", "up")
+	step("✗ test (3)", "]")
+	step("✗ test (3)", "]")
+	step("boom 3", "down")
+	step("✗ test (3)", "[")
+	step("✗ test (1)", "[", "[", "[")
+	step("Process completed", "G")
+	step("✗ test (1)", "g")
+	step("✗ test (1)", "e", "E", "t", "w")
+	if tv.timestamps || tv.failures.pane.viewport.SoftWrap || tv.viewport.SoftWrap || tv.status != "" {
+		t.Error("e, E, t and w should change nothing")
+	}
+	step("Process completed", "pgdown", "pgdown", "pgdown")
+	step("✗ test (1)", "pgup", "pgup", "pgup")
+
+	x, y := tv.layout().runs.w+5, 2 // the first line of the list
+	tv.wheel(x, y, tea.MouseWheelDown)
+	step("boom 1")
+	tv.wheel(x, y, tea.MouseWheelUp)
+	step("✗ test (1)")
+	tv.click(x, y+3)
+	step("✗ test (2)")
+	tv.click(x, y+4) // its context
+	step("✗ test (2)")
+}
+
+func TestFailuresSearch(t *testing.T) {
+	_, tv := newFailuresView(t, 30)
+	search := func(text string) {
+		tv.press("esc", "/") // without the last search
+		tv.typeText(text)
+		tv.press("enter")
+	}
+	tv.press("/")
+	tv.typeText("boom")
+	tv.press("enter")
+	if got := selectedText(tv); got != "boom 1" || tv.status != "Match 1 of 2" {
+		t.Errorf("selected %q, status %q", got, tv.status)
+	}
+	tv.press("n")
+	if got := selectedText(tv); got != "boom 3" || tv.status != "Match 2 of 2" {
+		t.Errorf("n: selected %q, status %q", got, tv.status)
+	}
+	tv.press("n")
+	if got := selectedText(tv); got != "boom 1" {
+		t.Errorf("n around the end: selected %q", got)
+	}
+	tv.press("N")
+	if got := selectedText(tv); got != "boom 3" {
+		t.Errorf("N: selected %q", got)
+	}
+	search("CONTEXT OF")
+	if got := selectedText(tv); !strings.HasPrefix(got, "✗ test (2)") || tv.status != "Match 1 of 1" {
+		t.Errorf("a context line: selected %q, status %q", got, tv.status)
+	}
+	search("nothing")
+	if tv.status != `No match for "nothing"` {
+		t.Errorf("status %q", tv.status)
+	}
+	tv.press("esc")
+	if tv.text().query != "" || !tv.failuresShown {
+		t.Error("esc should first clear the search")
+	}
+}
+
+// logLineOnScreen checks that the log pane shows a line of the log.
+func logLineOnScreen(t *testing.T, tv *testView, line int) {
+	t.Helper()
+	top := tv.viewport.YOffset()
+	if row := tv.visualLine(line); tv.failuresShown || tv.fileShown || row < top || row >= top+tv.viewport.Height() {
+		t.Errorf("line %d isn't on the screen: the log is at %d", line, top)
+	}
+}
+
+func TestFailuresOpenTheLog(t *testing.T) {
+	for _, timestamps := range []bool{false, true} {
+		fake := failedMatrixAPI(3)
+		var lines []string
+		for i := range 60 {
+			lines = append(lines, fmt.Sprintf("line %d", i))
+		}
+		lines[5], lines[50] = "##[error]early", "##[error]late"
+		fake.Logs[102] = failedStepLog(lines...)
+		tv := newTestView(t, fake, 160, 20)
+		if timestamps {
+			tv.press("3", "t")
+		}
+		for _, cached := range []bool{false, true} {
+			if _, ok := tv.logCache.get(102); ok != cached {
+				t.Fatalf("log cached: %v", ok)
+			}
+			tv.press("F", "g", "]", "down", "down")
+			if got := selectedText(tv); got != "late" {
+				t.Fatalf("selected %q", got)
+			}
+			tv.press("enter")
+			if tv.selectedJobName() != "test (2)" || tv.focus != paneLog || len(tv.errorLines) != 2 {
+				t.Fatalf("job %q, focus %d, errors %v", tv.selectedJobName(), tv.focus, tv.errorLines)
+			}
+			logLineOnScreen(t, tv, tv.errorLines[1])
+			tv.press("F")
+			if got := selectedText(tv); got != "late" {
+				t.Errorf("F came back to %q", got)
+			}
+			tv.press("up", "up", "enter")
+			logLineOnScreen(t, tv, tv.stepLines[3])
+			tv.press("2", "g") // another job, for the next round
+		}
+	}
+	// Over the workflow file, enter opens the log too.
+	_, tv := newFailuresView(t, 30)
+	tv.press("F", "v", "F", "down", "enter")
+	if tv.fileShown || tv.failuresShown {
+		t.Error("enter should show the log")
+	}
+}
+
+func TestFailuresOpenTheLogLate(t *testing.T) {
+	_, tv := newFailuresView(t, 30)
+	tv.press("]", "]", "down", "down") // the third job's exit code
+	_, cmd := tv.Update(keyMsg("enter"))
+	tv.press("2", "g")
+	tv.run(cmd)
+	if tv.selectedJobName() != "test (1)" || tv.jumpAfterLoad != nil {
+		t.Errorf("job %q, target %+v", tv.selectedJobName(), tv.jumpAfterLoad)
+	}
+	offset := tv.viewport.YOffset()
+	tv.press("G", "g")
+	if got := tv.viewport.YOffset(); got != offset {
+		t.Errorf("the first job's log moved from %d to %d", offset, got)
+	}
+}
