@@ -163,7 +163,7 @@ func TestRepoPicker(t *testing.T) {
 	if !strings.Contains(tr.screen(), "Repositories · 4") || !strings.Contains(tr.screen(), "enter show") {
 		t.Errorf("screen:\n%s", tr.screen())
 	}
-	want := []string{"▌✗ o/a", " ● o/b", "   o/c  work/c-fork", " ! o/gone"}
+	want := []string{"   All repositories  2 failed", "▌✗ o/a", " ● o/b", "   o/c  work/c-fork", " ! o/gone"}
 	if got := tr.rows(); !slices.Equal(got, want) {
 		t.Errorf("list %q, want %q", got, want)
 	}
@@ -173,7 +173,7 @@ func TestRepoPicker(t *testing.T) {
 		t.Errorf("repository %d:\n%s", tr.shown, tr.screen())
 	}
 	tr.press("r")
-	if got := tr.rows()[1]; got != "▌● o/b" {
+	if got := tr.rows()[2]; got != "▌● o/b" {
 		t.Errorf("the list should open on the repository shown: %q", got)
 	}
 	tr.press("G", "enter")
@@ -218,11 +218,11 @@ func TestRepoPickerScrolls(t *testing.T) {
 		t.Errorf("on a smaller window: %q", rows)
 	}
 	tr.press("pgup")
-	if tr.picker.index != 34 {
+	if tr.picker.index != 35 {
 		t.Errorf("pgup from the last: %d", tr.picker.index)
 	}
 	tr.send(tea.MouseWheelMsg{X: 50, Y: 5, Button: tea.MouseWheelDown})
-	if tr.picker.index != 35 {
+	if tr.picker.index != 36 {
 		t.Errorf("the wheel: %d", tr.picker.index)
 	}
 	tr.send(tea.WindowSizeMsg{Width: 60, Height: 4})
@@ -258,7 +258,7 @@ func TestRepoPickerClicks(t *testing.T) {
 	if tr.picker == nil || tr.shown != 0 {
 		t.Error("a click on the border should do nothing")
 	}
-	tr.click(4, 3) // the header, the border, o/a, o/b
+	tr.click(4, 4) // the header, the border, all of them, o/a, o/b
 	if tr.picker != nil || tr.shown != 1 {
 		t.Errorf("a click on o/b: open %v, repository %d", tr.picker != nil, tr.shown)
 	}
@@ -296,6 +296,7 @@ func newSearchedRepos(t *testing.T, height int) *testRepos {
 
 func TestRepoPickerSearchMatches(t *testing.T) {
 	all := []string{"  acme/api", "  acme/shop-api", "  acme/docs  work/shopping", "  other/Shop", "  acme/jpgq"}
+	const entry = "All repositories"
 	for _, tt := range []struct {
 		typed string
 		want  []int
@@ -318,6 +319,9 @@ func TestRepoPickerSearchMatches(t *testing.T) {
 		var want []string
 		for _, i := range tt.want {
 			want = append(want, strings.TrimSpace(all[i]))
+		}
+		if strings.TrimSpace(tt.typed) == "" {
+			want = append([]string{entry}, want...)
 		}
 		if len(want) == 0 {
 			want = []string{"No repository matches"}
@@ -407,7 +411,7 @@ func TestRepoPickerSearchSelection(t *testing.T) {
 		t.Errorf("enter: open %v, repository %d", tr.picker != nil, tr.shown)
 	}
 	tr.press("r")
-	if len(tr.rows()) != 5 || strings.HasPrefix(tr.footer(), "/") {
+	if len(tr.rows()) != 6 || strings.HasPrefix(tr.footer(), "/") {
 		t.Errorf("opened again, the list should be whole:\n%s", tr.screen())
 	}
 	expect("opened again", "other/Shop")
@@ -418,7 +422,7 @@ func TestRepoPickerSearchCloses(t *testing.T) {
 	tr.press("/")
 	tr.typeText("shop")
 	tr.press("down", "esc")
-	if tr.picker == nil || len(tr.rows()) != 5 || tr.selected() != "acme/docs  work/shopping" {
+	if tr.picker == nil || len(tr.rows()) != 6 || tr.selected() != "acme/docs  work/shopping" {
 		t.Fatalf("esc should go back to the whole list, on the same repository:\n%s", tr.screen())
 	}
 	tr.press("k") // a key again
@@ -426,7 +430,7 @@ func TestRepoPickerSearchCloses(t *testing.T) {
 		t.Errorf("k selected %q", got)
 	}
 	tr.press("/")
-	if got := tr.rows(); len(got) != 5 {
+	if got := tr.rows(); len(got) != 6 {
 		t.Errorf("a new search should start empty: %q", got)
 	}
 	tr.press("esc", "esc")
@@ -532,7 +536,7 @@ func TestRepoPickerFollowsTheRuns(t *testing.T) {
 	tr.press("r")
 	fake.Runs["o/b"] = testRuns()
 	tr.run(wrapCmd(1, tr.repos[1].view.loadRuns()))
-	if got := tr.rows()[1]; got != " ✗ o/b" {
+	if got := tr.rows()[2]; got != " ✗ o/b" {
 		t.Errorf("the open list should show the new status: %q", got)
 	}
 }
@@ -569,7 +573,7 @@ func TestReposKeepTheirState(t *testing.T) {
 		t.Error("< should do nothing on the keys screen")
 	}
 	help := strings.Join(tr.view().helpLines(200), "\n")
-	if !strings.Contains(help, "choose the repository (or click its name), / searches") {
+	if !strings.Contains(help, "choose the repository, or all (or click its name)") {
 		t.Error("the keys lack r, or its search")
 	}
 	if strings.Contains(strings.Join(newTestView(t, fake, 140, 30).helpLines(200), "\n"), "repository") {

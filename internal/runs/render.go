@@ -312,10 +312,15 @@ func (v *runsView) renderHeader() string {
 	case !v.refreshedAt.IsZero():
 		right = styleFaint.Render("updated " + v.refreshedAt.In(v.loc).Format("15:04:05"))
 	}
+	return headerLine(left, right, v.width)
+}
+
+// headerLine draws a line with a text on each side, as far as there is room.
+func headerLine(left, right string, width int) string {
 	right += " "
-	gap := v.width - ansi.StringWidth(left) - ansi.StringWidth(right)
+	gap := width - ansi.StringWidth(left) - ansi.StringWidth(right)
 	if gap < 1 {
-		return fit(left+" "+right, v.width)
+		return fit(left+" "+right, width)
 	}
 	return left + strings.Repeat(" ", gap) + right
 }
@@ -400,7 +405,12 @@ func (v *runsView) hints() []string {
 	if v.oneOfSeveral && !v.help {
 		hints = slices.Insert(hints, 3, "r repo")
 	}
-	for len(hints) > 0 && 1+ansi.StringWidth(strings.Join(append(slices.Clone(hints), last...), " · ")) > v.width {
+	return fitHints(hints, last, v.width)
+}
+
+// fitHints leaves out the hints that don't fit the width with last, the last ones first.
+func fitHints(hints, last []string, width int) []string {
+	for len(hints) > 0 && 1+ansi.StringWidth(strings.Join(append(slices.Clone(hints), last...), " · ")) > width {
 		hints = hints[:len(hints)-1]
 	}
 	return append(hints, last...)
@@ -472,56 +482,71 @@ func (v *runsView) runLines(r rect) []string {
 	case len(v.runs) == 0:
 		return []string{styleFaint.Render(" No runs")}
 	}
-	now := v.now()
 	var lines []string
 	for i := v.runList.offset; i < len(v.runs) && len(lines)+2 <= r.h-2; i++ {
 		run := v.runs[i]
 		marker := " "
-		title := firstLine(run.DisplayTitle)
-		if title == "" {
-			title = run.Name
-		}
+		title, details := v.runText(run)
 		if i == v.runList.index {
-			marker = v.marker(paneRuns)
-			title = styleBold.Render(title)
+			marker, title = v.marker(paneRuns), styleBold.Render(title)
 		}
-		if v.marks[run.ID] != nil { // in sight at the end of a title that is cut
-			title = ansi.Truncate(title, max(0, r.w-2-5), "…") + styleAccent.Render(" ◆")
-		}
-		number := fmt.Sprintf("#%d", run.RunNumber)
-		if run.RunAttempt > 1 {
-			number += fmt.Sprintf(" (attempt %d)", run.RunAttempt)
-		}
-		started := run.RunStartedAt
-		if started.IsZero() {
-			started = run.CreatedAt
-		}
-		name := run.Name + " " + number
-		if run.Name == firstLine(run.DisplayTitle) { // runs that aren't triggered by a commit, e.g. Dependabot's
-			name = number
-		}
-		details := []string{name}
-		if run.Status == "waiting" { // first, as the end of the line is often cut
-			details = append(details, "waiting", v.waitingFor(run))
-		}
-		details = append(details, run.HeadBranch, run.Event)
-		if run.Actor.Login != "" {
-			details = append(details, run.Actor.Login)
-		}
-		details = append(details, timeAgo(started, now))
-		if run.Status == "completed" {
-			details = append(details, elapsed(started, run.UpdatedAt, now))
-		} else if run.Status != "waiting" {
-			details = append(details, statusText(run.Status, run.Conclusion))
-		}
-		lines = append(lines,
-			marker+statusIcon(run.Status, run.Conclusion)+" "+title,
-			marker+"  "+styleFaint.Render(strings.Join(nonEmpty(details), " · ")))
+		lines = append(lines, v.runRow(run, marker, title, details, r.w-2)...)
 	}
 	if end := v.runsEndLine(); end != "" && v.runList.offset+len(lines)/2 == len(v.runs) && len(lines) < r.h-2 {
 		lines = append(lines, styleFaint.Render(" "+end))
 	}
 	return lines
+}
+
+// runRow draws the two lines of a run in a list of a width.
+func (v *runsView) runRow(run github.WorkflowRun, marker, title, details string, width int) []string {
+	if v.marks[run.ID] != nil { // in sight at the end of a title that is cut
+		title = ansi.Truncate(title, max(0, width-5), "…") + styleAccent.Render(" ◆")
+	}
+	return []string{
+		marker + statusIcon(run.Status, run.Conclusion) + " " + title,
+		marker + "  " + styleFaint.Render(details),
+	}
+}
+
+// startedAt is when the latest attempt of a run started.
+func startedAt(run github.WorkflowRun) time.Time {
+	if run.RunStartedAt.IsZero() {
+		return run.CreatedAt
+	}
+	return run.RunStartedAt
+}
+
+// runText returns the title of a run, and what else a list says of it.
+func (v *runsView) runText(run github.WorkflowRun) (title, details string) {
+	title = firstLine(run.DisplayTitle)
+	if title == "" {
+		title = run.Name
+	}
+	number := fmt.Sprintf("#%d", run.RunNumber)
+	if run.RunAttempt > 1 {
+		number += fmt.Sprintf(" (attempt %d)", run.RunAttempt)
+	}
+	name := run.Name + " " + number
+	if run.Name == firstLine(run.DisplayTitle) { // runs that aren't triggered by a commit, e.g. Dependabot's
+		name = number
+	}
+	parts := []string{name}
+	if run.Status == "waiting" { // first, as the end of the line is often cut
+		parts = append(parts, "waiting", v.waitingFor(run))
+	}
+	parts = append(parts, run.HeadBranch, run.Event)
+	if run.Actor.Login != "" {
+		parts = append(parts, run.Actor.Login)
+	}
+	now, started := v.now(), startedAt(run)
+	parts = append(parts, timeAgo(started, now))
+	if run.Status == "completed" {
+		parts = append(parts, elapsed(started, run.UpdatedAt, now))
+	} else if run.Status != "waiting" {
+		parts = append(parts, statusText(run.Status, run.Conclusion))
+	}
+	return title, strings.Join(nonEmpty(parts), " · ")
 }
 
 func nonEmpty(values []string) []string {

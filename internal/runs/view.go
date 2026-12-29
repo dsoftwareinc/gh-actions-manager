@@ -689,8 +689,22 @@ func (v *runsView) copyRunURL() tea.Cmd {
 	if v.attempt > 0 {
 		url += fmt.Sprintf("/attempts/%d", v.attempt)
 	}
+	return v.copyURL(url)
+}
+
+func (v *runsView) copyURL(url string) tea.Cmd {
+	if url == "" {
+		return nil
+	}
 	v.status = "Copied " + url + " to the clipboard"
 	return tea.SetClipboard(url)
+}
+
+// selectRun moves the selection to a run, or to the first one if it isn't in the list, without loading anything.
+func (v *runsView) selectRun(id int64) {
+	v.startedRun = 0
+	v.runList.index = max(0, slices.IndexFunc(v.runs, func(r github.WorkflowRun) bool { return r.ID == id }))
+	v.clampRuns()
 }
 
 func (v *runsView) selectedRun() (github.WorkflowRun, bool) {
@@ -840,7 +854,10 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "Y":
 		return v.copyStep()
 	case "m":
-		return v.toggleMark()
+		if run, ok := v.selectedRun(); ok {
+			return v.toggleMark(run)
+		}
+		return nil
 	case "{":
 		return v.moveAttempt(-1)
 	case "}":

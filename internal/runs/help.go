@@ -63,7 +63,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 	if v.oneOfSeveral {
 		everywhere := &columns[0][0]
 		everywhere.keys = slices.Insert(everywhere.keys, 2,
-			[2]string{"r", "choose the repository (or click its name), / searches"},
+			[2]string{"r", "choose the repository, or all (or click its name)"},
 			[2]string{"< >", "previous, next repository"})
 	}
 	return columns

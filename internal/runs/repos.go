@@ -23,6 +23,9 @@ type reposView struct {
 	shown         int
 	picker        *repoPicker // the list of the repositories, which has the keyboard, nil while it is closed
 	width, height int
+
+	feedShown bool // the list of the runs of all the repositories is shown, and all the views are hidden
+	feed      feed
 }
 
 type repoView struct {
@@ -30,10 +33,13 @@ type repoView struct {
 	view   *runsView
 }
 
+// allRepos stands for the list of the runs of all the repositories, the first entry of the repoPicker.
+const allRepos = -1
+
 // repoPicker is the list of the repositories: those that match what is typed, all of them until then.
 type repoPicker struct {
 	listCursor       // among the matches
-	matches    []int // indexes of repositories
+	matches    []int // indexes of repositories, or allRepos
 	searching  bool  // the search input has the keyboard
 	search     textinput.Model
 }
@@ -57,8 +63,8 @@ const (
 	hiddenRefresh = 4
 	// maxHiddenRuns is how many runs a hidden repository loads at most: what GitHub returns to a single request.
 	maxHiddenRuns = 100
-	// maxFirstLoads bounds the hidden repositories that load their runs at the same time when the view opens.
-	maxFirstLoads = 4
+	// maxLoads bounds the repositories that load their runs at the same time, when the view opens or all are refreshed.
+	maxLoads = 4
 	// freshFor is how long after a refresh showing a repository doesn't refresh it again.
 	freshFor = 10 * time.Second
 )
@@ -78,16 +84,27 @@ func (t *reposView) current() *runsView { return t.repos[t.shown].view }
 
 func (t *reposView) Init() tea.Cmd {
 	cmds := []tea.Cmd{wrapCmd(0, t.repos[0].view.Init())}
-	slots := make(chan struct{}, maxFirstLoads)
-	for i, r := range t.repos[1:] {
-		load := r.view.loadRuns()
-		cmds = append(cmds, wrapCmd(i+1, func() tea.Msg {
+	var hidden []int
+	for i := 1; i < len(t.repos); i++ {
+		hidden = append(hidden, i)
+		cmds = append(cmds, wrapCmd(i, t.repos[i].view.scheduleRefresh()))
+	}
+	return tea.Batch(append(cmds, t.loadAll(hidden)...)...)
+}
+
+// loadAll loads the runs of repositories, a few at the same time.
+func (t *reposView) loadAll(repos []int) []tea.Cmd {
+	var cmds []tea.Cmd
+	slots := make(chan struct{}, maxLoads)
+	for _, i := range repos {
+		load := t.repos[i].view.loadRuns()
+		cmds = append(cmds, wrapCmd(i, func() tea.Msg {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			return load()
-		}), wrapCmd(i+1, r.view.scheduleRefresh()))
+		}))
 	}
-	return tea.Batch(cmds...)
+	return cmds
 }
 
 // wrapCmd makes the messages of a repository's command find their way back to its view.
@@ -132,6 +149,7 @@ func (t *reposView) deliver(repo int, msg tea.Msg) tea.Cmd {
 	if view.hidden && view.told != "" {
 		t.current().status, view.told = view.told+" in "+view.repo, ""
 	}
+	t.followFeed()
 	return wrapCmd(repo, cmd)
 }
 
@@ -160,6 +178,9 @@ func (t *reposView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if t.picker != nil {
 			return t, t.handlePickerKey(msg)
 		}
+		if t.feedShown {
+			return t, t.handleFeedKey(msg)
+		}
 		if !t.current().hasKeyboard() {
 			switch msg.String() {
 			case "r":
@@ -175,18 +196,25 @@ func (t *reposView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if t.picker != nil {
 			return t, t.clickPicker(tea.Mouse(msg))
 		}
+		if t.feedShown {
+			return t, t.clickFeed(tea.Mouse(msg))
+		}
 		onTitle := msg.Y == 0 && msg.X < ansi.StringWidth(t.current().repoTitle())
 		if onTitle && msg.Button == tea.MouseLeft && !t.current().hasKeyboard() {
 			t.openPicker()
 			return t, nil
 		}
 	case tea.MouseWheelMsg:
-		if t.picker != nil {
+		move := t.movePicker
+		if t.picker == nil {
+			move = t.moveFeed
+		}
+		if t.picker != nil || t.feedShown {
 			switch msg.Button {
 			case tea.MouseWheelDown:
-				t.movePicker(1)
+				move(1)
 			case tea.MouseWheelUp:
-				t.movePicker(-1)
+				move(-1)
 			}
 			return t, nil
 		}
@@ -195,19 +223,22 @@ func (t *reposView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if t.picker != nil && t.picker.searching {
 			return t, t.updateSearch(msg)
 		}
+		if t.feedShown {
+			return t, nil
+		}
 	}
 	return t, t.deliver(t.shown, msg)
 }
 
-// show shows a repository, around the ends.
+// show shows a repository, around the ends, in place of another or of the list of all the runs.
 func (t *reposView) show(repo int) tea.Cmd {
 	n := len(t.repos)
 	repo = (repo%n + n) % n
-	if repo == t.shown {
+	if repo == t.shown && !t.feedShown {
 		return nil
 	}
-	t.current().hide()
-	t.shown = repo
+	t.current().hide() // also clears what the list left in its status
+	t.shown, t.feedShown = repo, false
 	return wrapCmd(repo, t.current().show())
 }
 
@@ -220,7 +251,15 @@ func (t *reposView) openPicker() {
 	}
 	t.picker = &repoPicker{search: newTextInput("/")}
 	t.picker.search.Placeholder = "part of a name, enter to show, esc for the whole list"
-	t.narrowPicker(t.shown)
+	t.narrowPicker(t.shownEntry())
+}
+
+// shownEntry is the entry of the list for what is shown.
+func (t *reposView) shownEntry() int {
+	if t.feedShown {
+		return allRepos
+	}
+	return t.shown
 }
 
 // narrowPicker lists the repositories that match what is typed, and selects one of them, or else the first.
@@ -228,6 +267,9 @@ func (t *reposView) narrowPicker(selected int) {
 	p := t.picker
 	words := strings.Fields(strings.ToLower(p.search.Value()))
 	p.matches = nil
+	if matchesAll(words) {
+		p.matches = append(p.matches, allRepos)
+	}
 	for i, r := range t.repos {
 		if r.matches(words) {
 			p.matches = append(p.matches, i)
@@ -235,6 +277,11 @@ func (t *reposView) narrowPicker(selected int) {
 	}
 	p.listCursor = listCursor{index: max(0, slices.Index(p.matches, selected))}
 	t.movePicker(0)
+}
+
+// matchesAll reports whether the entry for all the repositories contains each of words, which are in lower case.
+func matchesAll(words []string) bool {
+	return !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(strings.ToLower(feedTitle), w) })
 }
 
 // matches reports whether the repository's name or folder contains each of words, which are in lower case.
@@ -247,7 +294,7 @@ func (r repoView) matches(words []string) bool {
 
 // pickerHeight is how many lines the list shows at once, 0 if the window has no room for it.
 func (t *reposView) pickerHeight() int {
-	rows := len(t.repos)
+	rows := len(t.repos) + 1 // with the entry for all of them
 	if t.picker != nil {
 		rows = max(1, len(t.picker.matches)) // a line says that none matches
 	}
@@ -275,14 +322,14 @@ func (t *reposView) handlePickerKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "pgdown", "ctrl+f", "space":
 		t.movePicker(t.pickerHeight())
 	case "home", "g":
-		t.movePicker(-len(t.repos))
+		t.movePicker(-len(t.picker.matches))
 	case "end", "G":
-		t.movePicker(len(t.repos))
+		t.movePicker(len(t.picker.matches))
 	case "enter":
 		return t.pickSelected()
 	case "/":
 		t.picker.searching = true
-		t.narrowPicker(t.shown)
+		t.narrowPicker(t.shownEntry())
 		return t.picker.search.Focus()
 	case "esc", "r", "q", "ctrl+c":
 		t.picker = nil
@@ -306,7 +353,7 @@ func (t *reposView) handleSearchKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "esc":
 		selected, ok := t.picker.selected()
 		if !ok {
-			selected = t.shown
+			selected = t.shownEntry()
 		}
 		t.picker.searching = false
 		t.picker.search.Blur()
@@ -329,11 +376,21 @@ func (t *reposView) updateSearch(msg tea.Msg) tea.Cmd {
 	switch typed := p.search.Value(); {
 	case typed == before:
 	case strings.TrimSpace(typed) == "":
-		t.narrowPicker(t.shown)
+		t.narrowPicker(t.shownEntry())
 	default:
-		t.narrowPicker(-1)
+		t.narrowPicker(t.firstMatch(typed))
 	}
 	return cmd
+}
+
+// firstMatch returns the entry to select once something is typed: the first repository that matches, before the entry
+// for all of them unless that is what is being typed.
+func (t *reposView) firstMatch(typed string) int {
+	words := strings.Fields(strings.ToLower(typed))
+	if start := strings.Join(words, " "); len(start) >= 3 && strings.HasPrefix(strings.ToLower(feedTitle), start) {
+		return allRepos
+	}
+	return slices.IndexFunc(t.repos, func(r repoView) bool { return r.matches(words) })
 }
 
 func (t *reposView) pickSelected() tea.Cmd {
@@ -345,6 +402,10 @@ func (t *reposView) pickSelected() tea.Cmd {
 
 func (t *reposView) pick(repo int) tea.Cmd {
 	t.picker = nil
+	if repo == allRepos {
+		t.showFeed()
+		return nil
+	}
 	return t.show(repo)
 }
 
@@ -372,7 +433,11 @@ func (t *reposView) pickerTitle() string {
 	if strings.TrimSpace(t.picker.search.Value()) == "" {
 		return fmt.Sprintf("Repositories · %d", len(t.repos))
 	}
-	return narrowedTitle(len(t.picker.matches), len(t.repos))
+	matches := len(t.picker.matches)
+	if slices.Contains(t.picker.matches, allRepos) {
+		matches--
+	}
+	return narrowedTitle(matches, len(t.repos))
 }
 
 func narrowedTitle(matches, repos int) string {
@@ -385,7 +450,7 @@ func (t *reposView) pickerWidth() int {
 	n := len(t.repos)
 	width := ansi.StringWidth(narrowedTitle(n, n)) + 5 // the corners, the spaces around the title and a bit of border
 	width = max(width, ansi.StringWidth(noRepoMatches)+3)
-	for i := range t.repos {
+	for i := allRepos; i < n; i++ {
 		width = max(width, ansi.StringWidth(t.pickerRow(i))+3) // a space at the end
 	}
 	return min(width, t.width)
@@ -394,15 +459,26 @@ func (t *reposView) pickerWidth() int {
 // pickerRow is a line of the list: a repository with the status of its newest run, and the folder of its clone if that
 // isn't its name.
 func (t *reposView) pickerRow(i int) string {
-	r := t.repos[i]
-	marker, icon, name := " ", r.view.newestIcon(), r.view.repo
+	marker := " "
 	if selected, ok := t.picker.selected(); ok && i == selected {
 		marker = styleAccent.Render("▌")
 	}
+	if i == allRepos {
+		row := feedTitle
+		if t.feedShown {
+			row = styleFocused.Render(row)
+		}
+		if n := countKind(t.feedRows(), kindFailed); n > 0 {
+			row += "  " + styleRed.Render(fmt.Sprintf("%d failed", n))
+		}
+		return marker + "  " + row
+	}
+	r := t.repos[i]
+	icon, name := r.view.newestIcon(), r.view.repo
 	if icon == "" {
 		icon = " "
 	}
-	if i == t.shown {
+	if i == t.shownEntry() {
 		name = styleFocused.Render(name)
 	}
 	row := marker + icon + " " + name
@@ -413,7 +489,12 @@ func (t *reposView) pickerRow(i int) string {
 }
 
 func (t *reposView) render() string {
-	content := t.current().render()
+	content := ""
+	if t.feedShown {
+		content = t.renderFeed()
+	} else {
+		content = t.current().render()
+	}
 	if t.picker == nil {
 		return content
 	}
@@ -440,6 +521,9 @@ func (t *reposView) render() string {
 func (t *reposView) View() tea.View {
 	view := t.current().View()
 	view.SetContent(t.render())
+	if t.feedShown {
+		view.WindowTitle = "Actions · " + feedTitle
+	}
 	return view
 }
 

@@ -23,7 +23,7 @@ gh extension install .
 
 # Re-record the README's GIFs, all or some, on made-up repositories (needs tmux, ImageMagick and DejaVu Sans Mono).
 # runs is docs/runs.gif, the animation at the top: a failed run, opened on its error.
-scripts/demo/feature-gifs.sh [runs repos filter failures workflow-file artifacts dispatch approve rerun
+scripts/demo/feature-gifs.sh [runs repos all-repos filter failures workflow-file artifacts dispatch approve rerun
   update-actions neovim]
 ```
 
@@ -112,6 +112,10 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     not among the repositories). It wraps the messages of each view's commands in a `repoMsg` that takes them back to
     it. A hidden view only handles its runs and downloads: it keeps other messages until it is shown
     (`deferWhileHidden`), so a new message type that must be handled at once has to be listed there.
+
+  - `feed.go`: the list of what needs attention in all the repositories, `allRepos` in the `repoPicker`. `reposView`
+    draws it from the runs that the views have loaded; all of them are hidden meanwhile, and refresh as such.
+    `attention.go` picks the runs: a failure that a later run fixed isn't one.
 
 `scripts/demo` is a Go module of its own, so that `./...` and the extension's `go.mod` leave it out. Its scripts drive
 the extension in tmux and capture its screens, and `main.go` draws them for ImageMagick to join into the GIFs in

@@ -22,6 +22,8 @@ Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in yo
 - [See every failure of a run](#see-every-failure-of-a-run) in one list, and go from an error to its place in the log.
 - Read the [earlier attempts](#runs-default) of a run that was re-run: what failed before it passed.
 - [Switch between repositories](#switch-between-repositories), from a folder of clones.
+- [See what needs attention](#see-what-needs-attention-in-all-repositories) in all of them: what failed, runs or
+  waits.
 - [Filter the runs](#filter-the-runs) by workflow, branch, commit, pull request, user, event or status.
 - [Read the workflow file](#read-the-workflow-file-of-a-run) as it was for the run.
 - [Download artifacts](#download-artifacts), unzipped.
@@ -228,6 +230,15 @@ runs. `/` narrows the list as you type: to the repositories whose name or folder
 order. `enter` shows the one selected, `esc` goes back to the whole list.
 
 ![Choosing another repository from the list under the title, then searching for one](docs/repos.gif)
+
+#### See what needs attention in all repositories
+
+`All repositories`, first in that list, shows the runs of every repository that wait for someone, failed or go on. A
+failure is left out once a later run of the same workflow, branch and event has passed. `enter` opens a run in its
+repository, and `r`, `enter` on `All repositories` goes back. It is made from the latest runs of each repository, 50
+unless `--limit` says otherwise and 100 at most, and refreshes every 4 intervals, or at once with `R`.
+
+![Going from the list of the runs of all repositories to a failed one](docs/all-repos.gif)
 
 #### Filter the runs
 

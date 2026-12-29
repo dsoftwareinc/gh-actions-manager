@@ -55,15 +55,30 @@ record_runs() { # the README's first animation: from a red run to its error
 	press 200 z
 }
 
-record_repos() {
+open_clones() { # the runs view in a folder of clones
 	local r
 	for r in api docs mobile shop; do
 		git init -q "$work/clones/$r"
-		git -C "$work/clones/$r" remote add origin "https://github.localhost/acme/$r.git"
+		git -C "$work/clones/$r" remote add origin "https://github.localhost/acme/$r.git" 2>/dev/null || true
 	done
 	open "$work/clones" "$work/gh-actions-manager"
 	wait_for 'Limit the requests'
 	settle 1
+}
+
+record_all_repos() {
+	open_clones
+	cap 130
+	press 90 r
+	press 100 Up
+	press 260 Enter
+	press 60 Down
+	press 130 Down
+	press 280 Enter
+}
+
+record_repos() {
+	open_clones
 	cap 150
 	press 120 r
 	press 60 Down Down
@@ -269,7 +284,7 @@ EOF
 (cd "$here" && go build -o "$work/api" ./api)
 mkdir -p "$work/config" "$work/clones"
 export GIT_PAGER=cat
-all=(runs repos filter failures workflow_file artifacts dispatch approve rerun update_actions neovim)
+all=(runs repos all_repos filter failures workflow_file artifacts dispatch approve rerun update_actions neovim)
 [ $# -gt 0 ] || set -- "${all[@]}"
 for name in "$@"; do
 	name=${name//-/_}

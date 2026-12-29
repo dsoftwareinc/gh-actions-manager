@@ -45,12 +45,8 @@ func (v *runsView) alert(n tea.Notification) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// toggleMark marks the selected run, or removes its mark.
-func (v *runsView) toggleMark() tea.Cmd {
-	run, ok := v.selectedRun()
-	if !ok {
-		return nil
-	}
+// toggleMark marks a run, or removes its mark.
+func (v *runsView) toggleMark(run github.WorkflowRun) tea.Cmd {
 	switch name := runName(run); {
 	case v.marks[run.ID] != nil:
 		delete(v.marks, run.ID)
