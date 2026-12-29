@@ -100,6 +100,17 @@ jobs:
         with:
           name: shop-linux-amd64
           path: dist/
+
+  e2e:
+    needs: [build]
+    if: github.event_name == 'pull_request'
+    strategy:
+      matrix:
+        browser: [chrome, firefox]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: make e2e BROWSER=${{ matrix.browser }}
 `
 
 const deployFile = `name: Deploy
@@ -191,6 +202,19 @@ func ciJobs(failing bool) []job {
 	}
 }
 
+// e2eJobs are the end-to-end tests in two browsers, which failed for different reasons.
+func e2eJobs() []job {
+	return []job{
+		done("e2e (chrome)", "failure", command("make e2e", "failure", 58, "  ok  cart.spec.ts (4.1s)",
+			"  ok  search.spec.ts (2.7s)",
+			"##[error]giftcard.spec.ts:31: 'Pay with a gift card' timed out after 30s, waiting for 'Order placed'",
+			"make: *** [Makefile:19: e2e] Error 1", "##[error]Process completed with exit code 2.")),
+		done("e2e (firefox)", "failure", command("make e2e", "failure", 6, "Starting Firefox 152.0",
+			"Error: the browser needs libgtk-4.so.1, which isn't installed", "make: *** [Makefile:19: e2e] Error 1",
+			"##[error]Process completed with exit code 2.")),
+	}
+}
+
 func deployJobs(status, conclusion string) []job {
 	deploy := job{name: "deploy", status: status, conclusion: conclusion}
 	if status == "completed" {
@@ -246,6 +270,8 @@ func newServer() *server {
 		"acme/docs":   {ok(320, 77, "Explain gift cards", "main", "hubot", 41)},
 		"acme/mobile": {ok(420, 512, "Dark mode", "main", "octocat", 12)},
 	}}
+	giftCards := s.runs["acme/shop"][2]
+	giftCards.jobs = append(giftCards.jobs, e2eJobs()...)
 	running := s.runs["acme/mobile"][0]
 	running.status, running.conclusion = "in_progress", ""
 	running.jobs[1] = job{name: "test", status: "in_progress"}

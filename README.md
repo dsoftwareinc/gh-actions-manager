@@ -19,6 +19,7 @@ Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in yo
 ## Features
 
 - [Browse runs, jobs and logs](#runs-default): logs split into steps, errors first, with search. It refreshes by itself.
+- [See every failure of a run](#see-every-failure-of-a-run) in one list, and go from an error to its place in the log.
 - [Switch between repositories](#switch-between-repositories), from a folder of clones.
 - [Filter the runs](#filter-the-runs) by workflow, branch, user, event or status.
 - [Read the workflow file](#read-the-workflow-file-of-a-run) as it was for the run.
@@ -165,6 +166,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `enter`                     | Go to the jobs, then to the log; download the selected artifact        |
 | `→` `←`                     | Show, hide a job's steps: selecting a step scrolls the log to it       |
 | `v`                         | View the run's workflow file at the run's commit, or the log again     |
+| `F`                         | List the errors of all the failed jobs, or the log again               |
 | `y`                         | Copy the selected run's URL to the clipboard                           |
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
@@ -212,6 +214,15 @@ order. `enter` shows the one selected, `esc` goes back to the whole list.
 `/` in the runs pane opens the filter. `tab` completes branches, users and events from the runs loaded so far.
 
 ![Filtering the runs by workflow, branch and status](docs/filter.gif)
+
+#### See every failure of a run
+
+`F` lists the errors of all the failed jobs of a run, to see at a glance whether they failed for the same reason. When
+all a job says is `Process completed with exit code 1.`, the lines before it show too. `enter` opens the log at the
+error selected, and `F` goes back to the list. The logs of the first 20 failed jobs are read, and `enter` on the last
+row reads those of 20 more.
+
+![The errors of three failed jobs in a list, then one of them in its log](docs/failures.gif)
 
 #### Read the workflow file of a run
 

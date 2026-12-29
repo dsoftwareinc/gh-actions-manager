@@ -91,6 +91,17 @@ record_filter() {
 	press 260 Enter
 }
 
+record_failures() {
+	open_shop
+	press 70 Down
+	press 110 Down
+	press 260 F
+	press 60 Down Down
+	press 110 Down
+	press 300 Enter
+	press 200 F
+}
+
 record_workflow_file() {
 	open_shop
 	press 70 Down Down
@@ -259,7 +270,7 @@ EOF
 (cd "$here" && go build -o "$work/api" ./api)
 mkdir -p "$work/config" "$work/clones"
 export GIT_PAGER=cat
-all=(runs repos filter workflow_file artifacts dispatch approve rerun update_actions neovim)
+all=(runs repos filter failures workflow_file artifacts dispatch approve rerun update_actions neovim)
 [ $# -gt 0 ] || set -- "${all[@]}"
 for name in "$@"; do
 	name=${name//-/_}

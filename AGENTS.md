@@ -23,7 +23,8 @@ gh extension install .
 
 # Re-record the README's GIFs, all or some, on made-up repositories (needs tmux, ImageMagick and DejaVu Sans Mono).
 # runs is docs/runs.gif, the animation at the top: a failed run, opened on its error.
-scripts/demo/feature-gifs.sh [runs repos filter workflow-file artifacts dispatch approve rerun update-actions neovim]
+scripts/demo/feature-gifs.sh [runs repos filter failures workflow-file artifacts dispatch approve rerun
+  update-actions neovim]
 ```
 
 ## Architecture
@@ -77,9 +78,12 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     log, so its steps are shown until a refresh finds it completed. Clicks are hit-tested with `paneAt`, which follows
     `layout()`. A run's jobs load a page at a time (`jobpages.go`): the next as the selection nears the end of those
     loaded, and a failed run's until one failed job shows.
-  - `textpane.go`: a scrolled text and its search, for the log pane's two texts: the log and the workflow file
-    (`workflowfile.go`). Search matches are highlighted in the rendered lines (not with the viewport's highlights), so
-    that jumps also work with wrapped lines.
+  - `textpane.go`: a scrolled text and its search, for the log pane's three texts: the log, the workflow file
+    (`workflowfile.go`) and the run's failures. Search matches are highlighted in the rendered lines (not with the
+    viewport's highlights), so that jumps also work with wrapped lines.
+  - `failures.go`: the list of the errors of a run's failed jobs (`F`). `extractFailure` keeps only the lines listed of
+    each log, as the list may read many more logs than `logCache` holds. `isErrorLine` decides what an error is, for the
+    list and the log pane.
   - `window.go`, `form.go`: a window over the panes, and the form of text, list and checkbox fields in it. `filter.go`
     (`/`), `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs) and `rerun.go` (`ctrl+r`) are such
     windows. A response names its window, and is dropped once that has closed.
