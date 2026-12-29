@@ -148,6 +148,22 @@ record_approve() {
 	cap 280
 }
 
+record_rerun() {
+	open_shop
+	cap 90
+	press 60 Down
+	press 160 Down
+	press 200 C-r
+	key Enter
+	wait_for 'Re-running the failed jobs'
+	settle 1
+	cap 260
+	key x
+	wait_for 'Cancel CI #417'
+	cap 200
+	press 150 Escape
+}
+
 record_update_actions() {
 	local repo=$work/project
 	mkdir -p "$repo/.github/workflows"
@@ -243,7 +259,7 @@ EOF
 (cd "$here" && go build -o "$work/api" ./api)
 mkdir -p "$work/config" "$work/clones"
 export GIT_PAGER=cat
-all=(runs repos filter workflow_file artifacts dispatch approve update_actions neovim)
+all=(runs repos filter workflow_file artifacts dispatch approve rerun update_actions neovim)
 [ $# -gt 0 ] || set -- "${all[@]}"
 for name in "$@"; do
 	name=${name//-/_}

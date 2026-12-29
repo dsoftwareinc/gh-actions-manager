@@ -38,7 +38,7 @@ func drawWindow(w window, body string, width, height int) string {
 	var bottom []string
 	if notice := w.notice(); notice != "" {
 		bottom = append(bottom, "")
-		for _, line := range strings.Split(ansi.Wrap(notice, max(1, inner-4), ""), "\n") {
+		for _, line := range strings.Split(lipgloss.Wrap(notice, max(1, inner-4), ""), "\n") {
 			bottom = append(bottom, "  "+line)
 		}
 	}

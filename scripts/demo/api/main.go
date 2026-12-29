@@ -1,6 +1,6 @@
 // Command api is a make-believe GitHub API with the sample repositories that feature-gifs.sh records: nothing it shows
-// is real, and starting a workflow or approving a deployment there does nothing. It listens on a free port of the local
-// machine, prints its address, and is meant to be used as an HTTP proxy, for the host github.localhost:
+// is real, and starting, re-running, cancelling or approving a run there does nothing. It listens on a free port of the
+// local machine, prints its address, and is meant to be used as an HTTP proxy, for the host github.localhost:
 //
 //	HTTP_PROXY=http://ADDRESS GH_HOST=github.localhost gh-actions-manager --github-token demo --repo acme/shop
 package main
@@ -41,6 +41,7 @@ type run struct {
 	number                    int
 	title, event, branch, who string
 	status, conclusion        string
+	attempt                   int // 0 counts as 1
 	started                   time.Time
 	seconds                   int
 	jobs                      []job
@@ -267,9 +268,9 @@ func (r *run) json() object {
 	name := workflowNames[r.workflow]
 	end := r.started.Add(time.Duration(r.seconds) * time.Second)
 	return object{"id": r.id, "name": name[0], "path": name[1], "display_title": r.title, "run_number": r.number,
-		"run_attempt": 1, "event": r.event, "status": r.status, "conclusion": r.conclusion, "head_branch": r.branch,
-		"head_sha": "4f2a91c07be35d1886ea0c94d2b7f3615a8e9d02", "created_at": r.started, "run_started_at": r.started,
-		"updated_at": end, "actor": object{"login": r.who}}
+		"run_attempt": max(r.attempt, 1), "event": r.event, "status": r.status, "conclusion": r.conclusion,
+		"head_branch": r.branch, "head_sha": "4f2a91c07be35d1886ea0c94d2b7f3615a8e9d02", "created_at": r.started,
+		"run_started_at": r.started, "updated_at": end, "actor": object{"login": r.who}}
 }
 
 func (r *run) jobsJSON() []object {
@@ -385,6 +386,62 @@ func (s *server) review(w http.ResponseWriter, r *http.Request) {
 	reply(w, []object{})
 }
 
+// rerun starts a new attempt of a run, with new IDs for all its jobs. The jobs again picks start over: the first in
+// progress, the others queued.
+func (r *run) rerun(again func(j job) bool) {
+	r.attempt = max(r.attempt, 1) + 1
+	r.status, r.conclusion, r.started, r.seconds = "in_progress", "", time.Now().UTC(), 0
+	status := "in_progress"
+	for i, j := range r.jobs {
+		if again(j) {
+			r.jobs[i] = job{name: j.name, status: status}
+			status = "queued"
+		}
+	}
+	r.setJobIDs(r.id + int64(r.attempt)*1000)
+}
+
+func (s *server) rerunJobs(again func(j job) bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		run := s.find(r)
+		if run == nil {
+			http.NotFound(w, r)
+			return
+		}
+		run.rerun(again)
+		w.WriteHeader(http.StatusCreated)
+	}
+}
+
+func (s *server) rerunJob(w http.ResponseWriter, r *http.Request) {
+	for _, run := range s.runs[repoOf(r)] {
+		for _, j := range run.jobs {
+			if strconv.FormatInt(j.id, 10) == r.PathValue("id") {
+				run.rerun(func(other job) bool { return other.id == j.id })
+				w.WriteHeader(http.StatusCreated)
+				return
+			}
+		}
+	}
+	http.NotFound(w, r)
+}
+
+func (s *server) cancel(w http.ResponseWriter, r *http.Request) {
+	run := s.find(r)
+	if run == nil {
+		http.NotFound(w, r)
+		return
+	}
+	run.status, run.conclusion = "completed", "cancelled"
+	run.seconds = int(time.Since(run.started).Seconds())
+	for i := range run.jobs {
+		if j := &run.jobs[i]; j.status != "completed" {
+			j.status, j.conclusion = "completed", "cancelled"
+		}
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
 func (s *server) pending(w http.ResponseWriter, r *http.Request) {
 	deployments := []object{}
 	if run := s.find(r); run != nil && run.status == "waiting" {
@@ -492,6 +549,12 @@ func main() {
 	}))
 	mux.HandleFunc("GET "+repo+"/actions/runs/{id}/pending_deployments", locked(s.pending))
 	mux.HandleFunc("POST "+repo+"/actions/runs/{id}/pending_deployments", locked(s.review))
+	mux.HandleFunc("POST "+repo+"/actions/runs/{id}/rerun", locked(s.rerunJobs(func(job) bool { return true })))
+	mux.HandleFunc("POST "+repo+"/actions/runs/{id}/rerun-failed-jobs",
+		locked(s.rerunJobs(func(j job) bool { return j.conclusion != "success" })))
+	mux.HandleFunc("POST "+repo+"/actions/jobs/{id}/rerun", locked(s.rerunJob))
+	mux.HandleFunc("POST "+repo+"/actions/runs/{id}/cancel", locked(s.cancel))
+	mux.HandleFunc("POST "+repo+"/actions/runs/{id}/force-cancel", locked(s.cancel))
 	mux.HandleFunc("GET "+repo+"/actions/jobs/{id}/logs", locked(s.jobLog))
 	mux.HandleFunc("GET "+repo+"/actions/artifacts/{id}/zip", artifact)
 	mux.HandleFunc("GET "+repo+"/environments", func(w http.ResponseWriter, r *http.Request) {

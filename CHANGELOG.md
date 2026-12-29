@@ -4,6 +4,8 @@
 
 - A Neovim plugin, [gh-actions-manager.nvim](https://github.com/dsoftwareinc/gh-actions-manager.nvim), opens the `runs`
   view in a float
+- `ctrl+r` in the `runs` view re-runs the selected run, its failed jobs or one job, and `x` cancels a run, or forces it
+  when it doesn't stop
 
 ### 🐛 Bug Fixes
 

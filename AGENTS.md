@@ -23,7 +23,7 @@ gh extension install .
 
 # Re-record the README's GIFs, all or some, on made-up repositories (needs tmux, ImageMagick and DejaVu Sans Mono).
 # runs is docs/runs.gif, the animation at the top: a failed run, opened on its error.
-scripts/demo/feature-gifs.sh [runs repos filter workflow-file artifacts dispatch approve update-actions neovim]
+scripts/demo/feature-gifs.sh [runs repos filter workflow-file artifacts dispatch approve rerun update-actions neovim]
 ```
 
 ## Architecture
@@ -76,11 +76,14 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     (`workflowfile.go`). Search matches are highlighted in the rendered lines (not with the viewport's highlights), so
     that jumps also work with wrapped lines.
   - `window.go`, `form.go`: a window over the panes, and the form of text, list and checkbox fields in it. `filter.go`
-    (`/`) and `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs) are such windows. A response
-    names its window, and is dropped once that has closed.
-  - `approve.go`: the prompt to review a waiting run's deployments. `artifacts.go`, `download.go`: the artifacts pane,
-    and downloads, a chunk per `tea.Cmd`, into a hidden folder that gets its name at the end. `Run` calls
-    `downloads.stop` when the program ends, to remove what is unfinished.
+    (`/`), `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs) and `rerun.go` (`ctrl+r`) are such
+    windows. A response names its window, and is dropped once that has closed.
+  - `jobnames.go`: a new attempt of a run gives its jobs new IDs, so the job selected and those expanded are found again
+    by name, also when GitHub lists them later.
+  - `approve.go`: the prompt to review a waiting run's deployments. `cancel.go`: the question before a run is cancelled,
+    or forced to stop when it didn't once asked. `artifacts.go`, `download.go`: the artifacts pane, and downloads, a
+    chunk per `tea.Cmd`, into a hidden folder that gets its name at the end. `Run` calls `downloads.stop` when the
+    program ends, to remove what is unfinished.
   - `repos.go`: `reposView` holds a `runsView` per repository, and the list that `r` or a click on the title opens to
     choose the one shown, narrowed by what is typed after `/` (`repoPicker`: its cursor is an index among the matches,
     not among the repositories). It wraps the messages of each view's commands in a `repoMsg` that takes them back to

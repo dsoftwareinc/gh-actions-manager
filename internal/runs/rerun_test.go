@@ -265,3 +265,20 @@ func TestRerunKeepsRejecting(t *testing.T) {
 		t.Errorf("window %v, reviews %+v", tv.window, fake.Reviews)
 	}
 }
+
+func TestWindowNoticeKeepsItsStyleWhenItWraps(t *testing.T) {
+	tv := newRerunView(t, newTestRunsAPI())
+	tv.press("ctrl+r")
+	found := false
+	for _, line := range strings.Split(drawWindow(tv.window, "", windowWidth, 20), "\n") {
+		if strings.Contains(ansi.Strip(line), "run too.") {
+			found = true
+			if !strings.Contains(line, "\x1b[2mrun too.") {
+				t.Errorf("the second line isn't faint: %q", line)
+			}
+		}
+	}
+	if !found {
+		t.Error("the notice doesn't wrap where expected")
+	}
+}

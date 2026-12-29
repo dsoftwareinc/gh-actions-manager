@@ -115,7 +115,8 @@ requests per hour.
 
 Some features need more access:
 
-- Running a workflow by hand needs write access to the repository's Actions (the `repo` scope for a classic token).
+- Running a workflow by hand, and re-running or cancelling a run, need write access to the repository's Actions (the
+  `repo` scope for a classic token).
 - Approving deployments needs you to be a required reviewer of the environment.
 - Updating the actions of a **remote** repository commits to it, so the token needs push access to that repository.
 
@@ -172,6 +173,8 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `/`, `n` `N`, `esc`         | In the log: search it, next, previous match, clear the search          |
 | `t`, `w`                    | Show the time of each log line, wrap long lines                        |
 | `a`                         | Approve or reject the deployments the run waits for                    |
+| `ctrl+r`                    | Re-run the run, its failed jobs or the selected job                    |
+| `x`                         | Cancel the run, or force it to stop                                    |
 | `r`                         | Choose the repository, when there are several; `/` there searches them |
 | `<` `>`                     | Previous, next repository, when there are several                      |
 | `z`                         | Zoom the pane in and out                                               |
@@ -233,6 +236,18 @@ order. `enter` shows the one selected, `esc` goes back to the whole list.
 `a` approves or rejects the deployments a run waits for, with an optional comment.
 
 ![Approving a deployment to production](docs/approve.gif)
+
+#### Re-run or cancel a run
+
+`ctrl+r` runs a completed run again, on the same commit: its failed jobs, all its jobs, or only the selected one, with
+debug logging if you want it. The selection stays on the job as the new attempt starts.
+
+`x` cancels a run that hasn't completed, once you confirm with `enter`. A run can go on after that, for example in a
+step with `if: always()`: a second `x` forces it to stop.
+
+Both need write access to the repository's Actions.
+
+![Re-running the failed jobs of a run](docs/rerun.gif)
 
 ## Workflow files
 
