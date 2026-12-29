@@ -797,7 +797,7 @@ func renderLogLine(l logLine, timestamps bool, loc *time.Location) (line string,
 	marker, rest, _ := strings.Cut(text, "]")
 	switch marker {
 	case "##[error":
-		text, isError = styleRed.Render("Error: "+rest), true
+		text = styleRed.Render("Error: " + rest)
 	case "##[warning":
 		text = styleYellow.Render("Warning: " + rest)
 	case "##[notice":
@@ -814,7 +814,7 @@ func renderLogLine(l logLine, timestamps bool, loc *time.Location) (line string,
 	if timestamps && !l.time.IsZero() {
 		text = styleGray.Render(l.time.In(loc).Format("15:04:05")) + " " + text
 	}
-	return text, isError, true
+	return text, isErrorLine(l.text), true
 }
 
 // highlight marks the occurrences of query in line, ignoring case, and reports whether there are any. The
