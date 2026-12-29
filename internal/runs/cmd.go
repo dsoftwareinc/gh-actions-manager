@@ -32,6 +32,7 @@ The repository is --repo: OWNER/REPO, or a local clone, whose remotes say which 
 that isn't in a git repository, the view shows one of the clones in its sub-folders, and r lists the others.`,
 		Example: `  gh actions-manager runs
   gh actions-manager runs --branch main --workflow ci.yml
+  gh actions-manager runs --pr 123
   gh actions-manager --repo cli/cli runs --status failure`,
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return Run(a, runsOpts) },
@@ -43,6 +44,8 @@ that isn't in a git repository, the view shows one of the clones in its sub-fold
 // Options are the runs command's flags, which the root command takes too.
 type Options struct {
 	filter   github.RunFilter
+	commit   string
+	pr       string // a number, with or without #
 	limit    int
 	interval time.Duration
 }
@@ -57,8 +60,33 @@ func AddFlags(cmd *cobra.Command, opts *Options) {
 	flags.StringVarP(&opts.filter.Status, "status", "s", "",
 		"Show the runs with a status or conclusion, e.g. in_progress or failure")
 	flags.StringVar(&opts.filter.Actor, "actor", "", "Show the runs started by a user")
+	flags.StringVar(&opts.commit, "commit", "", "Show the runs of a commit, by its full or short SHA")
+	flags.StringVar(&opts.pr, "pr", "",
+		"Show the runs of a pull request's latest commit, by its number, e.g. 123")
 	flags.IntVarP(&opts.limit, "limit", "L", 50, "Number of runs to show")
 	flags.DurationVar(&opts.interval, "interval", 30*time.Second, "Time between refreshes, 0 to turn them off")
+}
+
+// runsFilter returns the filter the flags make.
+func (o Options) runsFilter() (runsFilter, error) {
+	filter := runsFilter{RunFilter: o.filter}
+	// The API takes a workflow's file name, not its path.
+	filter.Workflow = path.Base(strings.ReplaceAll(filter.Workflow, "\\", "/"))
+	if filter.Workflow == "." {
+		filter.Workflow = ""
+	}
+	commit := strings.TrimSpace(o.commit)
+	pr, err := parsePullRequest(o.pr)
+	switch {
+	case commit != "" && strings.TrimSpace(o.pr) != "":
+		return filter, errors.New("use --commit or --pr, not both")
+	case commit != "" && !validCommit(commit):
+		return filter, fmt.Errorf("--commit must be 4 to 40 hexadecimal digits, got %q", o.commit)
+	case err != nil:
+		return filter, fmt.Errorf("--pr must be a pull request's number, got %q", o.pr)
+	}
+	filter.Commit, filter.pr = strings.ToLower(commit), pr
+	return filter, nil
 }
 
 // ErrNoTerminal is the error of the runs view without a terminal.
@@ -71,6 +99,10 @@ func Run(a *cmdutil.App, opts Options) error {
 	}
 	if opts.interval < 0 {
 		return fmt.Errorf("--interval can't be negative, got %s", opts.interval)
+	}
+	filter, err := opts.runsFilter()
+	if err != nil {
+		return err
 	}
 	if !a.Interactive {
 		return ErrNoTerminal
@@ -90,13 +122,8 @@ func Run(a *cmdutil.App, opts Options) error {
 			return err
 		}
 	}
-	// The API takes a workflow's file name, not its path.
-	opts.filter.Workflow = path.Base(strings.ReplaceAll(opts.filter.Workflow, "\\", "/"))
-	if opts.filter.Workflow == "." {
-		opts.filter.Workflow = ""
-	}
 	view, first := newView(gh, clones, runsViewOptions{
-		filter:   opts.filter,
+		filter:   filter,
 		limit:    opts.limit,
 		interval: opts.interval,
 		debounce: 150 * time.Millisecond,

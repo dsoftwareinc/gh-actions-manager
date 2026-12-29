@@ -72,7 +72,8 @@ func newDispatchAPI() *githubtest.Fake {
 
 func newDispatchView(t *testing.T, fake *githubtest.Fake, filter github.RunFilter) *testView {
 	t.Helper()
-	return newTestViewWith(t, fake, runsViewOptions{limit: 50, hasToken: true, filter: filter}, 140, 40)
+	opts := runsViewOptions{limit: 50, hasToken: true, filter: runsFilter{RunFilter: filter}}
+	return newTestViewWith(t, fake, opts, 140, 40)
 }
 
 func dispatchWin(t *testing.T, tv *testView) *dispatchWindow {

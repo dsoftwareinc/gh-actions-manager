@@ -552,7 +552,7 @@ func TestReposKeepTheirState(t *testing.T) {
 	tr.press("enter")
 	before := tr.screen()
 	tr.press(">", "down", "z")
-	if !tr.view().zoomed || tr.view().filter != (github.RunFilter{}) {
+	if !tr.view().zoomed || tr.view().filter.active() {
 		t.Error("the second repository should have changed")
 	}
 	tr.press("<")
@@ -651,14 +651,14 @@ func TestReposRefresh(t *testing.T) {
 func TestReposStartingFilter(t *testing.T) {
 	fake := newReposAPI()
 	filter := github.RunFilter{Branch: "main"}
-	tr := newTestRepos(t, fake, runsViewOptions{filter: filter}, 140, 30, "o/a", "o/b")
+	tr := newTestRepos(t, fake, runsViewOptions{filter: runsFilter{RunFilter: filter}}, 140, 30, "o/a", "o/b")
 	for _, f := range fake.Filters() {
 		if f != filter {
 			t.Errorf("filter %+v", f)
 		}
 	}
 	tr.press("/", "ctrl+x", "enter", ">")
-	if tr.repos[0].view.filter != (github.RunFilter{}) || tr.view().filter != filter {
+	if tr.repos[0].view.filter.active() || tr.view().filter.RunFilter != filter {
 		t.Error("a filter belongs to its repository")
 	}
 }

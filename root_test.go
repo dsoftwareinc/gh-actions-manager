@@ -131,6 +131,17 @@ func TestRunsFlagErrors(t *testing.T) {
 	}
 }
 
+func TestRunsChecksTheCommitAndThePullRequest(t *testing.T) {
+	for _, args := range [][]string{{"--commit", "xyz"}, {"--pr", "x"}, {"--commit", "abcd", "--pr", "1"}} {
+		for _, command := range [][]string{nil, {"runs"}} {
+			res := runCmd(t, githubtest.NewFake(), "token", append(command, args...)...)
+			if res.err == nil || !strings.Contains(res.err.Error(), args[0]) {
+				t.Errorf("%v %v: %v", command, args, res.err)
+			}
+		}
+	}
+}
+
 func TestRootCommandOpensTheRunsView(t *testing.T) {
 	res := runCmd(t, githubtest.NewFake(), "token", "--repo", "owner/repo")
 	if res.err == nil || !strings.Contains(res.err.Error(), "opens the runs view, which needs a terminal") ||

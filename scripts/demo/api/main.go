@@ -8,6 +8,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha1"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -297,12 +298,15 @@ func (r *run) setJobIDs(id int64) {
 	}
 }
 
+// sha is the commit of a run: each has its own.
+func (r *run) sha() string { return fmt.Sprintf("%x", sha1.Sum([]byte(r.title))) }
+
 func (r *run) json() object {
 	name := workflowNames[r.workflow]
 	end := r.started.Add(time.Duration(r.seconds) * time.Second)
 	return object{"id": r.id, "name": name[0], "path": name[1], "display_title": r.title, "run_number": r.number,
 		"run_attempt": max(r.attempt, 1), "event": r.event, "status": r.status, "conclusion": r.conclusion,
-		"head_branch": r.branch, "head_sha": "4f2a91c07be35d1886ea0c94d2b7f3615a8e9d02", "created_at": r.started,
+		"head_branch": r.branch, "head_sha": r.sha(), "created_at": r.started,
 		"run_started_at": r.started, "updated_at": end, "actor": object{"login": r.who}}
 }
 
@@ -360,6 +364,7 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 		workflow := r.PathValue("workflow")
 		return (workflow == "" || workflow == file || workflow == strconv.FormatInt(run.workflow, 10)) &&
 			is("branch", run.branch) && is("event", run.event) && is("actor", run.who) &&
+			is("head_sha", run.sha()) &&
 			(is("status", run.status) || is("status", run.conclusion))
 	}
 	runs := []object{}
@@ -531,12 +536,32 @@ func latestRelease(w http.ResponseWriter, r *http.Request) {
 	reply(w, object{"tag_name": release[0], "published_at": time.Now()})
 }
 
-func commit(w http.ResponseWriter, r *http.Request) {
+func (s *server) commit(w http.ResponseWriter, r *http.Request) {
 	ref, date := r.PathValue("ref"), time.Now().AddDate(-1, 0, 0)
+	if runs, ok := s.runs[repoOf(r)]; ok {
+		i := slices.IndexFunc(runs, func(run *run) bool { return strings.HasPrefix(run.sha(), ref) })
+		if i < 0 {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			reply(w, object{"message": "No commit found for SHA: " + ref})
+			return
+		}
+		ref = runs[i].sha()
+	}
 	if release := releases[repoOf(r)]; ref == release[0] {
 		ref, date = release[1], time.Now()
 	}
 	reply(w, object{"sha": ref, "commit": object{"committer": object{"date": date}}})
+}
+
+// pull gives the pull request 97, of the branch gift-cards.
+func (s *server) pull(w http.ResponseWriter, r *http.Request) {
+	for _, run := range s.runs[repoOf(r)] {
+		if run.branch == "gift-cards" && r.PathValue("number") == "97" {
+			reply(w, object{"number": 97, "head": object{"ref": run.branch, "sha": run.sha()}})
+			return
+		}
+	}
+	http.NotFound(w, r)
 }
 
 func contents(w http.ResponseWriter, r *http.Request) {
@@ -611,7 +636,8 @@ func main() {
 	})
 	mux.HandleFunc("GET "+repo+"/contents/.github/workflows/{file}", contents)
 	mux.HandleFunc("GET "+repo+"/releases/latest", latestRelease)
-	mux.HandleFunc("GET "+repo+"/commits/{ref}", commit)
+	mux.HandleFunc("GET "+repo+"/commits/{ref}", locked(s.commit))
+	mux.HandleFunc("GET "+repo+"/pulls/{number}", locked(s.pull))
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -22,7 +22,7 @@ Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in yo
 - [See every failure of a run](#see-every-failure-of-a-run) in one list, and go from an error to its place in the log.
 - Read the [earlier attempts](#runs-default) of a run that was re-run: what failed before it passed.
 - [Switch between repositories](#switch-between-repositories), from a folder of clones.
-- [Filter the runs](#filter-the-runs) by workflow, branch, user, event or status.
+- [Filter the runs](#filter-the-runs) by workflow, branch, commit, pull request, user, event or status.
 - [Read the workflow file](#read-the-workflow-file-of-a-run) as it was for the run.
 - [Download artifacts](#download-artifacts), unzipped.
 - [Run a workflow by hand](#run-a-workflow-by-hand), with a form for its inputs.
@@ -90,6 +90,9 @@ gh actions-manager --status failure
 
 # The runs of a workflow on a branch
 gh actions-manager --workflow ci.yml --branch main
+
+# The runs of a pull request's latest commit
+gh actions-manager --pr 123
 ```
 
 To use a repository without cloning it, pass its name or its GitHub URL with `--repo`, before any command:
@@ -181,7 +184,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `{` `}`                     | Previous, next attempt of a run that was re-run                        |
 | `[` `]`                     | Previous, next step of the log, or job of the workflow file            |
 | `e` `E`                     | Next, previous error of the log                                        |
-| `/`                         | In the runs: filter them by workflow, branch, user, event or status    |
+| `/`                         | In the runs: filter them by workflow, branch, pull request, status…    |
 | `d`                         | In the runs: run a workflow by hand                                    |
 | `/`, `n` `N`, `esc`         | In the log: search it, next, previous match, clear the search          |
 | `t`, `w`                    | Show the time of each log line, wrap long lines                        |
@@ -205,9 +208,11 @@ Usage:
 Flags:
       --actor string        Show the runs started by a user
   -b, --branch string       Show the runs of a branch
+      --commit string       Show the runs of a commit, by its full or short SHA
   -e, --event string        Show the runs triggered by an event, e.g. push
       --interval duration   Time between refreshes, 0 to turn them off (default 30s)
   -L, --limit int           Number of runs to show (default 50)
+      --pr string           Show the runs of a pull request's latest commit, by its number, e.g. 123
   -s, --status string       Show the runs with a status or conclusion, e.g. in_progress or failure
   -w, --workflow string     Show the runs of a workflow, by file name (ci.yml) or ID
 ```
@@ -222,7 +227,9 @@ order. `enter` shows the one selected, `esc` goes back to the whole list.
 
 #### Filter the runs
 
-`/` in the runs pane opens the filter. `tab` completes branches, users and events from the runs loaded so far.
+`/` in the runs pane opens the filter. `tab` completes branches, users, events and commits from the runs loaded so
+far. A commit can be short, 4 digits or more. A pull request shows the runs of its latest commit, and follows it when
+someone pushes another; forks work too. `--commit` and `--pr` do the same from the command line.
 
 ![Filtering the runs by workflow, branch and status](docs/filter.gif)
 
@@ -447,12 +454,14 @@ Available Commands:
 Flags:
       --actor string          Show the runs started by a user
   -b, --branch string         Show the runs of a branch
+      --commit string         Show the runs of a commit, by its full or short SHA
   -e, --event string          Show the runs triggered by an event, e.g. push
       --github-token string   GitHub token to use. Defaults to GH_TOKEN or GITHUB_TOKEN, then to "gh auth token"
   -h, --help                  help for gh actions-manager
       --interval duration     Time between refreshes, 0 to turn them off (default 30s)
   -L, --limit int             Number of runs to show (default 50)
   -m, --major-only            Update major versions only, e.g., v1.2.3 will not be upgraded to v1.2.4 but to v2
+      --pr string             Show the runs of a pull request's latest commit, by its number, e.g. 123
       --repo string           Repository to analyze, a local directory, OWNER/REPO or a GitHub URL (default ".")
   -s, --status string         Show the runs with a status or conclusion, e.g. in_progress or failure
   -v, --verbose count         Increase verbosity: -v shows progress, -vv debug details

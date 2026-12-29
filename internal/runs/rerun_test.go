@@ -338,7 +338,8 @@ func TestRerunRechecksAfterAFailedJobsRequest(t *testing.T) {
 
 func TestRerunHiddenByTheFilter(t *testing.T) {
 	fake := newTestRunsAPI()
-	opts := runsViewOptions{limit: 50, hasToken: true, filter: github.RunFilter{Status: "failure"}}
+	filter := runsFilter{RunFilter: github.RunFilter{Status: "failure"}}
+	opts := runsViewOptions{limit: 50, hasToken: true, filter: filter}
 	tv := newTestViewWith(t, fake, opts, 140, 30)
 	tv.press("ctrl+r")
 	fake.Runs["owner/repo"] = testRuns()[1:]

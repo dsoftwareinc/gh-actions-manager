@@ -292,7 +292,8 @@ func (v *runsView) renderHeader() string {
 	var filters []string
 	for _, f := range []struct{ name, value string }{
 		{"workflow", v.workflowName(v.filter.Workflow)}, {"branch", v.filter.Branch}, {"event", v.filter.Event},
-		{"status", v.filter.Status}, {"user", v.filter.Actor},
+		{"commit", shortSHA(v.filter.Commit)}, {"pr", v.pullRequestLabel()}, {"status", v.filter.Status},
+		{"user", v.filter.Actor},
 	} {
 		if f.value != "" {
 			filters = append(filters, f.name+":"+f.value)
@@ -452,13 +453,17 @@ func (v *runsView) runLines(r rect) []string {
 	switch {
 	case !v.runsLoaded && v.runsErr != nil:
 		var lines []string
-		for _, line := range strings.Split(ansi.Wrap(v.runsErrorText(), max(1, r.w-4), ""), "\n") {
+		text := v.runsErrorText()
+		if v.commitErrorText(v.runsErr) != "" {
+			text += " · / to change it"
+		}
+		for _, line := range strings.Split(ansi.Wrap(text, max(1, r.w-4), ""), "\n") {
 			lines = append(lines, styleRed.Render(" "+line))
 		}
 		return lines
 	case !v.runsLoaded:
 		return []string{styleFaint.Render(" Loading the runs…")}
-	case len(v.runs) == 0 && v.filter != (github.RunFilter{}):
+	case len(v.runs) == 0 && v.filter.active():
 		return []string{styleFaint.Render(" No runs match this filter · / to change it")}
 	case len(v.runs) == 0:
 		return []string{styleFaint.Render(" No runs")}

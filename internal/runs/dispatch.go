@@ -413,7 +413,7 @@ func (v *runsView) selectStartedRun() {
 			return
 		}
 	}
-	if v.startedStatus != "" && v.filter != (github.RunFilter{}) {
+	if v.startedStatus != "" && v.filter.active() {
 		v.status = v.startedStatus + ": the filter may hide its run"
 	}
 	v.startedStatus = "" // say it once

@@ -33,7 +33,8 @@ const (
 type runsView struct {
 	api      github.API
 	repo     string
-	filter   github.RunFilter
+	filter   runsFilter
+	commit   string // the full SHA of the filter's commit, or of its pull request's latest one, once known
 	limit    int
 	interval time.Duration // between refreshes, 0 for none
 	// debounce delays loading what a new selection needs, so that moving through a list doesn't send a request
@@ -162,6 +163,7 @@ type (
 		seq     int
 		partial bool // only the newest runs were asked for
 		runs    []github.WorkflowRun
+		commit  string // the SHA the runs are for, if the filter has a commit or a pull request
 		err     error
 	}
 	jobsMsg struct {
@@ -189,7 +191,7 @@ type (
 )
 
 type runsViewOptions struct {
-	filter   github.RunFilter
+	filter   runsFilter
 	limit    int
 	interval time.Duration
 	debounce time.Duration
@@ -267,14 +269,18 @@ func (v *runsView) scheduleRefresh() tea.Cmd {
 func (v *runsView) loadRuns() tea.Cmd {
 	v.runsLoading = true
 	v.runsSeq++
-	seq, api, repo, filter, limit := v.runsSeq, v.api, v.repo, v.filter, v.limit
+	seq, api, repo, filter, commit, limit := v.runsSeq, v.api, v.repo, v.filter, v.commit, v.limit
 	partial := v.hidden && limit > maxHiddenRuns
 	if partial {
 		limit = maxHiddenRuns
 	}
 	return func() tea.Msg {
-		runs, err := api.ListRuns(repo, filter, limit)
-		return runsMsg{seq: seq, partial: partial, runs: printableRuns(runs), err: err}
+		resolved, err := resolveFilter(api, repo, filter, commit)
+		if err != nil {
+			return runsMsg{seq: seq, err: err}
+		}
+		runs, err := api.ListRuns(repo, resolved, limit)
+		return runsMsg{seq: seq, partial: partial, runs: printableRuns(runs), commit: resolved.Commit, err: err}
 	}
 }
 
@@ -449,6 +455,7 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 	if msg.partial {
 		msg.runs = mergeRuns(msg.runs, v.runs, v.limit)
 	}
+	v.commit = msg.commit
 	v.seen.add(msg.runs)
 	selected, hadSelection := v.selectedRun()
 	v.runs, v.runsLoaded, v.runsErr, v.refreshedAt = msg.runs, true, nil, v.now()

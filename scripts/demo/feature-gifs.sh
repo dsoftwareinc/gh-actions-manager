@@ -85,8 +85,7 @@ record_filter() {
 	type_text gi
 	sleep 0.3; cap 60
 	press 60 Tab
-	press 40 Down Down
-	press 40 Down
+	press 40 Up Up
 	press 90 Right
 	press 260 Enter
 }

@@ -23,7 +23,7 @@ func newFilterAPI() *githubtest.Fake {
 
 func newFilteredView(t *testing.T, fake *githubtest.Fake, filter github.RunFilter, width, height int) *testView {
 	t.Helper()
-	return newTestViewWith(t, fake, runsViewOptions{limit: 50, filter: filter}, width, height)
+	return newTestViewWith(t, fake, runsViewOptions{limit: 50, filter: runsFilter{RunFilter: filter}}, width, height)
 }
 
 func lastFilter(fake *githubtest.Fake) github.RunFilter {
@@ -36,8 +36,8 @@ func TestFilterWindowShowsTheFilter(t *testing.T) {
 	tv := newFilteredView(t, fake, github.RunFilter{Workflow: "ci.yml", Branch: "main", Status: "failure"}, 140, 30)
 	tv.press("/")
 	screen := tv.screen()
-	for _, want := range []string{"Filter runs", "◂ CI (ci.yml) ▸", "branch    main", "◂ failure ▸", "ctrl+x clear all",
-		"[1] Runs", "[3] Log"} {
+	for _, want := range []string{"Filter runs", "◂ CI (ci.yml) ▸", "branch        main", "◂ failure ▸", "commit",
+		"pull request", "ctrl+x clear all", "[1] Runs", "[3] Log"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("screen lacks %q:\n%s", want, screen)
 		}
@@ -110,7 +110,7 @@ func TestFilterCancelAndClear(t *testing.T) {
 		tv := newFilteredView(t, fake, filter, 140, 30)
 		calls := fake.CallCount("ListRuns")
 		tv.press("/", "ctrl+x", key)
-		if tv.window != nil || tv.quit || tv.filter != filter || fake.CallCount("ListRuns") != calls {
+		if tv.window != nil || tv.quit || tv.filter.RunFilter != filter || fake.CallCount("ListRuns") != calls {
 			t.Errorf("%s: window %v, quit %v, filter %+v", key, tv.window, tv.quit, tv.filter)
 		}
 	}
@@ -226,7 +226,7 @@ func TestFilterWindowSizes(t *testing.T) {
 	for _, size := range [][2]int{{140, 30}, {80, 24}, {66, 14}, {50, 20}, {30, 8}, {20, 5}} {
 		tv := newTestView(t, newFilterAPI(), size[0], size[1])
 		tv.press("/")
-		for range 5 {
+		for range 7 {
 			label := tv.window.form().fields[tv.window.form().cursor].name
 			if screen := tv.screen(); !strings.Contains(screen, label[:4]) {
 				t.Errorf("%v: the field %s is out of sight:\n%s", size, label, screen)

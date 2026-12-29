@@ -185,7 +185,7 @@ func (v *runsView) rerunReloaded(runs, jobs bool) tea.Cmd {
 	}
 	r.runsIn, r.jobsIn = r.runsIn || runs, r.jobsIn || jobs
 	i := slices.IndexFunc(v.runs, func(run github.WorkflowRun) bool { return run.ID == r.run.ID })
-	if runs && i < 0 && v.filter != (github.RunFilter{}) && v.status == r.status {
+	if runs && i < 0 && v.filter.active() && v.status == r.status {
 		v.status += ": the filter may hide its run"
 	}
 	latestShown := v.shownKey() == jobsKey{run: r.run.ID}
