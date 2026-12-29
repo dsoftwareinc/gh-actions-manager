@@ -46,8 +46,16 @@ type Fake struct {
 
 	FilesTruncated bool // what ListFiles says
 
+	AttemptJobs map[Attempt][]github.Job // the jobs of the earlier attempts of the runs
+
 	Reruns  []Rerun
 	Cancels []Cancel
+}
+
+// Attempt is an attempt of a run, from 1.
+type Attempt struct {
+	RunID  int64
+	Number int
 }
 
 // Rerun is a RerunRun, RerunFailedJobs or RerunJob call. RunID is 0 for a job's, and JobID for the others.
@@ -94,6 +102,8 @@ func NewFake() *Fake {
 		Workflows:   map[string][]github.Workflow{},
 		Artifacts:   map[int64][]github.Artifact{},
 		Zips:        map[int64]string{},
+
+		AttemptJobs: map[Attempt][]github.Job{},
 
 		DefaultBranches: map[string]string{},
 		Environments:    map[string][]string{},
@@ -271,12 +281,32 @@ func (f *Fake) ListJobs(repo string, runID int64, page int) ([]github.Job, int, 
 	if !ok {
 		return nil, 0, fmt.Errorf("run %d: %w", runID, github.ErrNotFound)
 	}
+	listed, total := f.jobsPage(jobs, page)
+	return listed, total, nil
+}
+
+func (f *Fake) ListAttemptJobs(repo string, runID int64, attempt, page int) ([]github.Job, int, error) {
+	if err := f.record("ListAttemptJobs"); err != nil {
+		return nil, 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	jobs, ok := f.AttemptJobs[Attempt{runID, attempt}]
+	if !ok {
+		return nil, 0, fmt.Errorf("attempt %d of run %d: %w", attempt, runID, github.ErrNotFound)
+	}
+	listed, total := f.jobsPage(jobs, page)
+	return listed, total, nil
+}
+
+// jobsPage returns a page of jobs, and their number.
+func (f *Fake) jobsPage(jobs []github.Job, page int) ([]github.Job, int) {
 	perPage := f.JobsPerPage
 	if perPage == 0 {
 		perPage = 100
 	}
 	start := min(max(page-1, 0)*perPage, len(jobs))
-	return jobs[start:min(start+perPage, len(jobs))], len(jobs), nil
+	return jobs[start:min(start+perPage, len(jobs))], len(jobs)
 }
 
 func (f *Fake) JobLog(repo string, jobID int64) (io.ReadCloser, error) {

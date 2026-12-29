@@ -81,7 +81,9 @@ func TestFetchJobs(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			api := &pagedJobs{pages: tt.pages, total: tt.total, err: tt.err}
-			jobs, last, total, err := fetchJobs(api, "owner/repo", 1, tt.fetch, tt.untilFailure)
+			jobs, last, total, err := fetchJobs(func(page int) ([]github.Job, int, error) {
+				return api.ListJobs("owner/repo", 1, page)
+			}, tt.fetch, tt.untilFailure)
 			if tt.err != nil {
 				if err == nil {
 					t.Error("want an error")

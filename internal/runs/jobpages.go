@@ -12,13 +12,15 @@ import (
 // A run's jobs load a page at a time, as a run can have hundreds: the first pages when the run is selected, and
 // the next as the selection nears the end of those loaded.
 
+// jobsPage gets a page of the jobs of a run, or of one of its attempts, and how many there are.
+type jobsPage func(page int) ([]github.Job, int, error)
+
 // fetchJobs gets the jobs of a run's first pages, and of the pages after them while untilFailure is set and none of
 // the jobs failed. It stops once it has the run's jobs, or at an empty page, as GitHub's count can be off. last is the
 // last page that had jobs, and total the number of jobs of the run, never less than those fetched.
-func fetchJobs(api github.API, repo string, runID int64, pages int, untilFailure bool) (
-	jobs []github.Job, last, total int, err error) {
+func fetchJobs(list jobsPage, pages int, untilFailure bool) (jobs []github.Job, last, total int, err error) {
 	for page := 1; page <= pages || untilFailure && !slices.ContainsFunc(jobs, jobFailed); page++ {
-		more, n, err := api.ListJobs(repo, runID, page)
+		more, n, err := list(page)
 		if err != nil {
 			return nil, 0, 0, err
 		}

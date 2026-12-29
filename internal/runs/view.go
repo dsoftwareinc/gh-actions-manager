@@ -301,8 +301,9 @@ func printableJobs(jobs []github.Job) []github.Job {
 func (v *runsView) loadJobs(run github.WorkflowRun) tea.Cmd {
 	v.jobsLoading = true
 	api, repo, pages := v.api, v.repo, max(v.jobsPages, 1)
+	list := func(page int) ([]github.Job, int, error) { return api.ListJobs(repo, run.ID, page) }
 	return tea.Batch(func() tea.Msg {
-		jobs, last, total, err := fetchJobs(api, repo, run.ID, pages, failed(run.Conclusion))
+		jobs, last, total, err := fetchJobs(list, pages, failed(run.Conclusion))
 		return jobsMsg{runID: run.ID, updated: run.UpdatedAt, from: 1, to: last, jobs: printableJobs(jobs), total: total,
 			err: err}
 	}, v.loadArtifacts(run), v.loadDeployments(run))

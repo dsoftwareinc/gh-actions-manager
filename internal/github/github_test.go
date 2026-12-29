@@ -313,6 +313,34 @@ func TestRESTListJobs(t *testing.T) {
 	}
 }
 
+func TestRESTListAttemptJobs(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("per_page") != "100" || q.Get("page") != "2" {
+			t.Errorf("query %q", r.URL.RawQuery)
+		}
+		switch r.URL.Path {
+		case "/repos/owner/repo/actions/runs/42/attempts/1/jobs":
+			writeJSON(w, http.StatusOK, map[string]any{"total_count": 101,
+				"jobs": []map[string]any{{"id": 2, "name": "test", "run_attempt": 1}}})
+		case "/repos/owner/repo/actions/runs/42/attempts/2/jobs":
+			writeJSON(w, http.StatusOK, map[string]any{"total_count": 0, "jobs": []any{}})
+		default:
+			notFoundHandler(w, r)
+		}
+	})
+	jobs, total, err := a.ListAttemptJobs("owner/repo", 42, 1, 2)
+	if err != nil || total != 101 || len(jobs) != 1 || jobs[0].Name != "test" || jobs[0].RunAttempt != 1 {
+		t.Errorf("jobs %+v, total %d, error %v", jobs, total, err)
+	}
+	if jobs, total, err := a.ListAttemptJobs("owner/repo", 42, 2, 2); err != nil || total != 0 || len(jobs) != 0 {
+		t.Errorf("an attempt without jobs: %+v, total %d, error %v", jobs, total, err)
+	}
+	if _, _, err := a.ListAttemptJobs("owner/repo", 42, 3, 2); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown attempt: error %v", err)
+	}
+}
+
 func TestRESTJobLogFollowsRedirectWithoutToken(t *testing.T) {
 	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {

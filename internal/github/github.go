@@ -55,6 +55,8 @@ type API interface {
 	// ListJobs returns a page of the jobs of the latest attempt of a workflow run, from page 1, and the number of
 	// jobs the attempt has.
 	ListJobs(repo string, runID int64, page int) (jobs []Job, total int, err error)
+	// ListAttemptJobs does the same for any attempt of the run, from 1. An attempt can have no jobs.
+	ListAttemptJobs(repo string, runID int64, attempt, page int) (jobs []Job, total int, err error)
 	// JobLog returns the plain-text log of a job. It wraps ErrNotFound when GitHub has no log for the job: it has
 	// not completed yet, or its log has expired.
 	JobLog(repo string, jobID int64) (io.ReadCloser, error)
@@ -366,11 +368,20 @@ func (r *restAPI) ListRuns(repo string, filter RunFilter, limit int) ([]Workflow
 }
 
 func (r *restAPI) ListJobs(repo string, runID int64, page int) ([]Job, int, error) {
+	return r.listJobs(fmt.Sprintf("%s/actions/runs/%d/jobs?filter=latest", repoPath(repo), runID), "&", page)
+}
+
+func (r *restAPI) ListAttemptJobs(repo string, runID int64, attempt, page int) ([]Job, int, error) {
+	return r.listJobs(fmt.Sprintf("%s/actions/runs/%d/attempts/%d/jobs", repoPath(repo), runID, attempt), "?", page)
+}
+
+// listJobs gets a page of the jobs at a path, which sep joins to the page's parameters.
+func (r *restAPI) listJobs(path, sep string, page int) ([]Job, int, error) {
 	var resp struct {
 		TotalCount int   `json:"total_count"`
 		Jobs       []Job `json:"jobs"`
 	}
-	p := fmt.Sprintf("%s/actions/runs/%d/jobs?filter=latest&per_page=%d&page=%d", repoPath(repo), runID, maxPerPage, page)
+	p := fmt.Sprintf("%s%sper_page=%d&page=%d", path, sep, maxPerPage, page)
 	if err := r.client.Do(http.MethodGet, p, nil, &resp); err != nil {
 		return nil, 0, wrapNotFound(err, http.StatusNotFound)
 	}
