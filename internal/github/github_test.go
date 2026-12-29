@@ -503,6 +503,53 @@ func TestRESTDispatchWorkflow(t *testing.T) {
 	}
 }
 
+func TestRESTRerunAndCancel(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, body string
+		status           int
+		call             func(a API) error
+	}{
+		{"all jobs", "runs/5/rerun", `{"enable_debug_logging":true}`, http.StatusCreated,
+			func(a API) error { return a.RerunRun("owner/repo", 5, true) }},
+		{"failed jobs", "runs/5/rerun-failed-jobs", `{"enable_debug_logging":false}`, http.StatusCreated,
+			func(a API) error { return a.RerunFailedJobs("owner/repo", 5, false) }},
+		{"one job", "jobs/7/rerun", `{"enable_debug_logging":true}`, http.StatusCreated,
+			func(a API) error { return a.RerunJob("owner/repo", 7, true) }},
+		{"cancel", "runs/5/cancel", "", http.StatusAccepted,
+			func(a API) error { return a.CancelRun("owner/repo", 5) }},
+		{"force cancel", "runs/5/force-cancel", "", http.StatusAccepted,
+			func(a API) error { return a.ForceCancelRun("owner/repo", 5) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests []string
+			refuse := false
+			a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				requests = append(requests, r.Method+" "+r.URL.Path+" "+string(body))
+				if refuse {
+					writeJSON(w, http.StatusConflict,
+						map[string]string{"message": "Cannot cancel a workflow run that is completed."})
+					return
+				}
+				w.WriteHeader(tc.status) // with an empty body
+			})
+			if err := tc.call(a); err != nil {
+				t.Errorf("err = %v", err)
+			}
+			want := []string{"POST /repos/owner/repo/actions/" + tc.path + " " + tc.body}
+			if !slices.Equal(requests, want) {
+				t.Errorf("requests %q, want %q", requests, want)
+			}
+			refuse = true
+			err := tc.call(a)
+			if ErrorStatus(err) != http.StatusConflict ||
+				ErrorMessage(err) != "Cannot cancel a workflow run that is completed." {
+				t.Errorf("refused: %v", err)
+			}
+		})
+	}
+}
+
 func TestRESTRepositoryDetails(t *testing.T) {
 	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

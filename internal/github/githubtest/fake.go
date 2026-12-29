@@ -41,6 +41,21 @@ type Fake struct {
 	Environments    map[string][]string // repo -> environments
 	Dispatches      []Dispatch
 	DispatchedRun   int64 // the run ID DispatchWorkflow returns
+
+	Reruns  []Rerun
+	Cancels []Cancel
+}
+
+// Rerun is a RerunRun, RerunFailedJobs or RerunJob call. RunID is 0 for a job's, and JobID for the others.
+type Rerun struct {
+	RunID, JobID      int64
+	FailedOnly, Debug bool
+}
+
+// Cancel is a CancelRun or ForceCancelRun call.
+type Cancel struct {
+	RunID int64
+	Force bool
 }
 
 // Dispatch is a DispatchWorkflow call.
@@ -328,4 +343,44 @@ func (f *Fake) DispatchWorkflow(repo string, workflowID int64, ref string, input
 	defer f.mu.Unlock()
 	f.Dispatches = append(f.Dispatches, Dispatch{workflowID, ref, inputs})
 	return f.DispatchedRun, nil
+}
+
+func (f *Fake) RerunRun(repo string, runID int64, debug bool) error {
+	return f.rerun("RerunRun", Rerun{RunID: runID, Debug: debug})
+}
+
+func (f *Fake) RerunFailedJobs(repo string, runID int64, debug bool) error {
+	return f.rerun("RerunFailedJobs", Rerun{RunID: runID, FailedOnly: true, Debug: debug})
+}
+
+func (f *Fake) RerunJob(repo string, jobID int64, debug bool) error {
+	return f.rerun("RerunJob", Rerun{JobID: jobID, Debug: debug})
+}
+
+func (f *Fake) rerun(method string, r Rerun) error {
+	if err := f.record(method); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Reruns = append(f.Reruns, r)
+	return nil
+}
+
+func (f *Fake) CancelRun(repo string, runID int64) error {
+	return f.cancel("CancelRun", Cancel{RunID: runID})
+}
+
+func (f *Fake) ForceCancelRun(repo string, runID int64) error {
+	return f.cancel("ForceCancelRun", Cancel{RunID: runID, Force: true})
+}
+
+func (f *Fake) cancel(method string, c Cancel) error {
+	if err := f.record(method); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Cancels = append(f.Cancels, c)
+	return nil
 }

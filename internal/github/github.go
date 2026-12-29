@@ -72,6 +72,16 @@ type API interface {
 	PendingDeployments(repo string, runID int64) ([]PendingDeployment, error)
 	// ReviewDeployments approves or rejects the deployments of a run to environments.
 	ReviewDeployments(repo string, runID int64, review DeploymentReview) error
+	// RerunRun runs all the jobs of a completed run again, as a new attempt of the run. With debug, the jobs log more.
+	RerunRun(repo string, runID int64, debug bool) error
+	// RerunFailedJobs runs the jobs of a run that failed or were cancelled again, and the jobs that depend on them.
+	RerunFailedJobs(repo string, runID int64, debug bool) error
+	// RerunJob runs a job again, and the jobs that depend on it.
+	RerunJob(repo string, jobID int64, debug bool) error
+	// CancelRun asks GitHub to cancel a run, which may go on, for example in a step with if: always().
+	CancelRun(repo string, runID int64) error
+	// ForceCancelRun cancels a run that didn't stop when asked to.
+	ForceCancelRun(repo string, runID int64) error
 }
 
 // restClient is implemented by go-gh's *api.RESTClient and by anonymousClient.
@@ -522,6 +532,48 @@ func (r *restAPI) ReviewDeployments(repo string, runID int64, review DeploymentR
 
 func pendingDeploymentsPath(repo string, runID int64) string {
 	return fmt.Sprintf("%s/actions/runs/%d/pending_deployments", repoPath(repo), runID)
+}
+
+func (r *restAPI) RerunRun(repo string, runID int64, debug bool) error {
+	return r.rerun(fmt.Sprintf("%s/actions/runs/%d/rerun", repoPath(repo), runID), debug)
+}
+
+func (r *restAPI) RerunFailedJobs(repo string, runID int64, debug bool) error {
+	return r.rerun(fmt.Sprintf("%s/actions/runs/%d/rerun-failed-jobs", repoPath(repo), runID), debug)
+}
+
+func (r *restAPI) RerunJob(repo string, jobID int64, debug bool) error {
+	return r.rerun(fmt.Sprintf("%s/actions/jobs/%d/rerun", repoPath(repo), jobID), debug)
+}
+
+func (r *restAPI) rerun(path string, debug bool) error {
+	return r.post(path, map[string]bool{"enable_debug_logging": debug})
+}
+
+func (r *restAPI) CancelRun(repo string, runID int64) error {
+	return r.post(fmt.Sprintf("%s/actions/runs/%d/cancel", repoPath(repo), runID), nil)
+}
+
+func (r *restAPI) ForceCancelRun(repo string, runID int64) error {
+	return r.post(fmt.Sprintf("%s/actions/runs/%d/force-cancel", repoPath(repo), runID), nil)
+}
+
+// post sends body as JSON, or nothing if it is nil, and ignores what GitHub answers when it accepts: that can be
+// empty, which go-gh's Do fails to decode.
+func (r *restAPI) post(path string, body any) error {
+	var content io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		content = bytes.NewReader(encoded)
+	}
+	resp, err := r.client.Request(http.MethodPost, path, content)
+	if err != nil {
+		return err
+	}
+	return resp.Body.Close()
 }
 
 // ErrorMessage returns what GitHub said when it refused a request, without the request's URL, on one line. Any other
