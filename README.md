@@ -259,7 +259,9 @@ Lists actions that have updates available. Pass `--update` (`-u`) to apply the c
 place, and remote repositories get one commit per updated file.
 
 It reads the repository's workflows, the composite actions of its own that they use (`uses: ./.github/actions/setup`),
-also through each other, and the action at its root if it has one.
+also through each other, and the action at its root if it has one. With `--all-actions`, it reads every composite action
+in the repository, for one that publishes actions its own workflows don't use. That isn't the default, as test data and
+copies of others' code may hold actions too, which `--update` would change. A local clone says how many it left out.
 
 Use `--check` in CI to exit with status 1 when an update is available. This mode only reports changes. It also fails when
 a workflow or an action can't be parsed, or when there is nothing to check. A `./` action that isn't in the repository
@@ -277,6 +279,9 @@ gh actions-manager update-actions --update
 
 # Check and update a remote repository
 gh actions-manager --repo OWNER/REPO update-actions --update
+
+# Update every action of a repository that publishes several
+gh actions-manager update-actions --all-actions --update
 
 # Use a custom commit message when updating a remote repository
 gh actions-manager --repo OWNER/REPO update-actions --update --commit-msg "chore: update actions"
@@ -322,10 +327,11 @@ Usage:
   gh actions-manager update-actions [flags]
 
 Flags:
-      --check[=true|false]    Exit with status 1 if any updates are available, without writing changes
-      --commit-msg string     Commit message, only used for remote repos (default "chore(ci):update actions")
-  -h, --help[=true|false]     help for update-actions
-  -u, --update[=true|false]   Update actions in workflows and in the repository's own actions (remote repos: commit the changes, local repos: rewrite the files)
+      --all-actions[=true|false]   Check every composite action in the repository, not only those its workflows use
+      --check[=true|false]         Exit with status 1 if any updates are available, without writing changes
+      --commit-msg string          Commit message, only used for remote repos (default "chore(ci):update actions")
+  -h, --help[=true|false]          help for update-actions
+  -u, --update[=true|false]        Update actions in workflows and in the repository's own actions (remote repos: commit the changes, local repos: rewrite the files)
 ```
 
 ### `list-workflows`

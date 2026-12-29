@@ -8,6 +8,7 @@
   when it doesn't stop
 - `update-actions` also checks the repository's own composite actions: those its workflows use, and the one at its root.
   `--update` may now change files outside `.github/workflows`
+- `update-actions --all-actions` checks every composite action in the repository, also those its workflows don't use
 - `list-actions` takes the path of an action's file or folder
 
 ### 🐛 Bug Fixes

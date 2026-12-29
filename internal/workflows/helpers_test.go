@@ -3,7 +3,9 @@ package workflows
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,4 +140,30 @@ func symlink(t *testing.T, target, link string) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Skip("no symbolic links here:", err)
 	}
+}
+
+func git(t *testing.T, dir, stdin string, args ...string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=test", "-c", "user.email=test@example.com"},
+		args...)...)
+	cmd.Stdin = strings.NewReader(stdin)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// newGitRepo returns a local repository with these files, in a folder that git accepts, unlike newLocal's.
+func newGitRepo(t *testing.T, files map[string]string) localRepo {
+	t.Helper()
+	root := t.TempDir()
+	git(t, root, "", "init", "-q")
+	for p, content := range files {
+		writeFile(t, filepath.Join(root, filepath.FromSlash(p)), content)
+	}
+	return localRepo{root: root}
 }

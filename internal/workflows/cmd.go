@@ -20,9 +20,10 @@ import (
 const defaultCommitMsg = "chore(ci):update actions"
 
 type updateOptions struct {
-	update    bool
-	check     bool
-	commitMsg string
+	update     bool
+	check      bool
+	allActions bool
+	commitMsg  string
 }
 
 type workflowJSON struct {
@@ -42,6 +43,8 @@ func addUpdateFlags(cmd *cobra.Command, opts *updateOptions) {
 			"local repos: rewrite the files)")
 	cmd.Flags().BoolVar(&opts.check, "check", false,
 		"Exit with status 1 if any updates are available, without writing changes")
+	cmd.Flags().BoolVar(&opts.allActions, "all-actions", false,
+		"Check every composite action in the repository, not only those its workflows use")
 	cmd.MarkFlagsMutuallyExclusive("check", "update")
 	cmd.Flags().StringVar(&opts.commitMsg, "commit-msg", defaultCommitMsg, "Commit message, only used for remote repos")
 }
@@ -222,18 +225,38 @@ func runUpdateActions(a *cmdutil.App, opts updateOptions) error {
 	if err != nil {
 		return err
 	}
+	var actionPaths []string
+	truncated := false
+	if opts.allActions {
+		if actionPaths, truncated, err = repo.ActionPaths(); err != nil {
+			return err
+		}
+	}
 	workflows, skippedWorkflows, err := loadWorkflows(a, repo)
 	if err != nil {
 		return err
 	}
-	actions, skippedActions, err := loadActions(a, repo, workflows)
+	own, err := loadActions(a, repo, workflows)
 	if err != nil {
 		return err
 	}
+	if err := loadOtherActions(a, repo, actionPaths, own); err != nil {
+		return err
+	}
+	if !opts.allActions && !repo.IsRemote() {
+		defer func() { reportLeftOut(a, leftOut(a, repo, own)) }() // the last line, whatever comes of the check
+	}
 	a.Log.Infof("Found %d workflows in %s", len(workflows), repo)
-	a.Log.Infof("Found %d composite actions of its own", len(actions))
-	files := slices.Concat(workflows, actions)
-	skipped := skippedError(skippedWorkflows, skippedActions)
+	a.Log.Infof("Found %d composite actions of its own", len(own.actions))
+	files := slices.Concat(workflows, own.actions)
+	skipped := skippedError(skippedWorkflows, own.skipped)
+	if truncated {
+		a.Log.Warnf("GitHub listed only a part of the files of %s: some actions may be missing, a local clone finds them all",
+			repo)
+		if skipped == nil {
+			skipped = errors.New("not every action could be checked")
+		}
+	}
 	if len(files) == 0 {
 		if opts.check {
 			if skipped != nil {
@@ -337,6 +360,17 @@ func skippedError(workflows, actions int) error {
 		return fmt.Errorf("1 %s could not be checked", what)
 	}
 	return fmt.Errorf("%d %ss could not be checked", n, what)
+}
+
+// reportLeftOut says how many composite actions update-actions didn't check, as no workflow uses them.
+func reportLeftOut(a *cmdutil.App, n int) {
+	switch n {
+	case 0:
+	case 1:
+		fmt.Fprintln(a.Stderr, "1 action that no workflow uses was not checked: add --all-actions to check it")
+	default:
+		fmt.Fprintf(a.Stderr, "%d actions that no workflow uses were not checked: add --all-actions to check them\n", n)
+	}
 }
 
 func printVersions(a *cmdutil.App, files []usesFile, versions map[string][]actionVersion) {

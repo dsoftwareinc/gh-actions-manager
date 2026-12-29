@@ -55,6 +55,8 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     action in a folder, and refuses what leaves the repository, also through a symbolic link.
   - `actions.go`: `loadActions` follows the workflows' `uses: ./path` references, and those of the composite actions it
     finds, and looks at the root. Those actions are `usesFile`s, as workflows are, and share the rest of the way.
+    `--all-actions` adds the others (`loadOtherActions`), from `ActionPaths`: `git ls-files` for a local clone, and one
+    request for the whole tree (`ListFiles`) for a remote repository.
   - `updater.go`: `updater` resolves the latest release of each `uses:` reference, with bounded concurrency and a
     `memo` cache so each release and commit is fetched once. SemVer-ish tags are compared numerically
     (`compareVersions`, `--major-only` compares majors only); 40-char SHA pins are compared by commit date against
