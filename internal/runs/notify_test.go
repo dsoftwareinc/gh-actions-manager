@@ -172,7 +172,8 @@ func TestMarkedRunEvents(t *testing.T) {
 		finish(fake, conclusion)
 		tv.run(tv.loadRuns())
 		tv.run(tv.loadRuns())
-		n := tea.Notification{Title: "CI #11 " + want, Body: "Add a feature · feature · owner/repo", OnlyWhenUnfocused: true}
+		n := tea.Notification{Title: "CI #11 " + want, Body: "Add a feature · feature · owner/repo",
+			OnlyWhenUnfocused: true}
 		if len(told.sent) != 1 || fmt.Sprint(told.sent[0]) != fmt.Sprint(n) || footer(tv) != n.Title {
 			t.Errorf("%s: told %+v, footer %q; want %+v", conclusion, told.sent, footer(tv), n)
 		}
@@ -330,7 +331,8 @@ func TestMarkedRunOfAHiddenRepository(t *testing.T) {
 	runs[1].Status, runs[1].Conclusion = "completed", "failure"
 	fake.Runs["o/a"] = runs
 	tick()
-	if !slices.Equal(told.titles(), []string{"CI #11 failed"}) || !strings.Contains(tr.footer(), "CI #11 failed in o/a") {
+	if !slices.Equal(told.titles(), []string{"CI #11 failed"}) ||
+		!strings.Contains(tr.footer(), "CI #11 failed in o/a") {
 		t.Errorf("told %v, footer %q", told.titles(), tr.footer())
 	}
 	tr.press("<")
@@ -357,7 +359,8 @@ func TestBell(t *testing.T) {
 		finish(fake, "success")
 		tv.run(tv.loadRuns())
 		if len(told.sent) != tc.sent || told.rings != tc.rings {
-			t.Errorf("%s: %d notifications and %d rings, want %d and %d", tc.name, len(told.sent), told.rings, tc.sent, tc.rings)
+			t.Errorf("%s: %d notifications and %d rings, want %d and %d", tc.name, len(told.sent), told.rings, tc.sent,
+				tc.rings)
 		}
 	}
 }
