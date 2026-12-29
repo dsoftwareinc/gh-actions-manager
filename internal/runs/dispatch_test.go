@@ -100,7 +100,7 @@ func TestDispatchListsWorkflows(t *testing.T) {
 	screen := tv.screen()
 	for _, want := range []string{"Run workflow", "◂ Deploy (deploy.yml) ▸", "main", "environment*  ◂ staging ▸",
 		"Where to deploy", "version*", "The version to release", "count         3", "dry-run       [x]", "force         [ ]",
-		"◂ info ▸", "enter run", "[1] Runs"} {
+		"◂ info ▸", "enter run", "[1] 2 Runs"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("screen lacks %q:\n%s", want, screen)
 		}

@@ -252,7 +252,7 @@ func TestRESTListRuns(t *testing.T) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": runs})
 	})
-	runs, err := a.ListRuns("owner/repo", RunFilter{Workflow: "ci.yml", Branch: "main", Status: "failure"}, 3)
+	runs, _, err := a.ListRuns("owner/repo", RunFilter{Workflow: "ci.yml", Branch: "main", Status: "failure"}, 3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestRESTListRuns(t *testing.T) {
 		t.Errorf("queries = %q, want %q", queries, want)
 	}
 
-	if _, err := a.ListRuns("owner/other", RunFilter{}, 10); !errors.Is(err, ErrNotFound) {
+	if _, _, err := a.ListRuns("owner/other", RunFilter{}, 10); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown repo: err = %v, want ErrNotFound", err)
 	}
 }
@@ -278,7 +278,7 @@ func TestRESTListRunsOfACommit(t *testing.T) {
 		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": []any{}})
 	})
 	for _, workflow := range []string{"", "ci.yml"} {
-		if _, err := a.ListRuns("owner/repo", RunFilter{Commit: sha, Workflow: workflow}, 3); err != nil {
+		if _, _, err := a.ListRuns("owner/repo", RunFilter{Commit: sha, Workflow: workflow}, 3); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -312,14 +312,29 @@ func TestRESTListRunsPages(t *testing.T) {
 		for i := range runs {
 			runs[i] = map[string]any{"id": i}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"workflow_runs": runs})
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": 31355, "workflow_runs": runs})
 	})
-	runs, err := a.ListRuns("owner/repo", RunFilter{}, 150)
+	runs, total, err := a.ListRuns("owner/repo", RunFilter{}, 150)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(runs) != 150 || !slices.Equal(pages, []string{"1", "2"}) {
-		t.Errorf("got %d runs from pages %v, want 150 from pages 1 and 2", len(runs), pages)
+	if len(runs) != 150 || total != 31355 || !slices.Equal(pages, []string{"1", "2"}) {
+		t.Errorf("got %d of %d runs from pages %v, want 150 of 31355 from pages 1 and 2", len(runs), total, pages)
+	}
+}
+
+func TestRESTListRunsPage(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("per_page") != "100" || q.Get("page") != "3" || q.Get("branch") != "main" {
+			notFoundHandler(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"total_count": 200, "workflow_runs": []any{}})
+	})
+	runs, total, err := a.ListRunsPage("owner/repo", RunFilter{Branch: "main"}, 3)
+	if len(runs) != 0 || total != 200 || err != nil {
+		t.Errorf("got %d of %d runs, %v; want an empty page", len(runs), total, err)
 	}
 }
 

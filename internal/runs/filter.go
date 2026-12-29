@@ -242,6 +242,7 @@ func (v *runsView) applyFilter(filter runsFilter) tea.Cmd {
 	}
 	v.filter, v.commit, v.startedRun = filter, "", 0
 	v.runs, v.runsLoaded, v.runsErr, v.runList = nil, false, nil, listCursor{}
+	v.runsTotal, v.runsEnd, v.runsWanted = 0, false, 0
 	v.clearJobs()
 	return v.loadRuns()
 }

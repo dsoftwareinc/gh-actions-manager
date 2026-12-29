@@ -18,6 +18,12 @@ type runsFilter struct {
 
 func (f runsFilter) active() bool { return f != runsFilter{} }
 
+// request is the filter GitHub is asked for the runs with, once the commit is known.
+func (f runsFilter) request(commit string) github.RunFilter {
+	f.Commit = commit
+	return f.RunFilter
+}
+
 const fullSHA = 40 // digits
 
 type noCommitError struct{ commit string }

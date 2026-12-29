@@ -63,7 +63,7 @@ func AddFlags(cmd *cobra.Command, opts *Options) {
 	flags.StringVar(&opts.commit, "commit", "", "Show the runs of a commit, by its full or short SHA")
 	flags.StringVar(&opts.pr, "pr", "",
 		"Show the runs of a pull request's latest commit, by its number, e.g. 123")
-	flags.IntVarP(&opts.limit, "limit", "L", 50, "Number of runs to show")
+	flags.IntVarP(&opts.limit, "limit", "L", 50, "Number of runs to load at first; more load as you move down")
 	flags.DurationVar(&opts.interval, "interval", 30*time.Second, "Time between refreshes, 0 to turn them off")
 }
 

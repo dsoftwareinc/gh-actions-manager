@@ -26,12 +26,16 @@ type Fake struct {
 	Runs    map[string][]github.WorkflowRun // repo -> runs, newest first
 	Jobs    map[int64][]github.Job          // run ID -> jobs
 	Logs    map[int64]string                // job ID -> raw log
-	filters []github.RunFilter              // the filter of each ListRuns call
+	filters []github.RunFilter              // the filter of each ListRuns and ListRunsPage call
 	limits  []int                           // and its limit
+	pages   []int                           // the page of each ListRunsPage call
 	Err     error                           // returned by every call when set
 	Errs    map[string]error                // method name -> error returned by its calls
 	calls   map[string]int                  // method name -> number of calls
 	Puts    []FilePut
+
+	// RunsTotal is the number of runs GitHub says a repository has, if it isn't that of its Runs.
+	RunsTotal map[string]int
 
 	// JobsPerPage is the number of jobs a ListJobs page holds, 0 for 100, as GitHub's.
 	JobsPerPage int
@@ -107,6 +111,7 @@ func NewFake() *Fake {
 		Zips:        map[int64]string{},
 
 		PullRequests: map[int]string{},
+		RunsTotal:    map[string]int{},
 
 		AttemptJobs: map[Attempt][]github.Job{},
 
@@ -252,21 +257,48 @@ func (f *Fake) PutFile(repo, path, message string, content []byte, sha string) e
 	return nil
 }
 
-func (f *Fake) ListRuns(repo string, filter github.RunFilter, limit int) ([]github.WorkflowRun, error) {
+func (f *Fake) ListRuns(repo string, filter github.RunFilter, limit int) ([]github.WorkflowRun, int, error) {
 	if err := f.record("ListRuns"); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.filters, f.limits = append(f.filters, filter), append(f.limits, limit)
-	runs, ok := f.Runs[repo]
-	if !ok {
-		return nil, fmt.Errorf("repo %s: %w", repo, github.ErrNotFound)
-	}
-	return runs[:min(len(runs), limit)], nil
+	f.limits = append(f.limits, limit)
+	return f.runs(repo, filter, 0, limit)
 }
 
-// Filters returns the filter of each ListRuns call.
+func (f *Fake) ListRunsPage(repo string, filter github.RunFilter, page int) ([]github.WorkflowRun, int, error) {
+	if err := f.record("ListRunsPage"); err != nil {
+		return nil, 0, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pages = append(f.pages, page)
+	return f.runs(repo, filter, (page-1)*100, page*100)
+}
+
+// runs returns the runs from one place to another, and how many there are.
+func (f *Fake) runs(repo string, filter github.RunFilter, from, to int) ([]github.WorkflowRun, int, error) {
+	f.filters = append(f.filters, filter)
+	runs, ok := f.Runs[repo]
+	if !ok {
+		return nil, 0, fmt.Errorf("repo %s: %w", repo, github.ErrNotFound)
+	}
+	total := len(runs)
+	if n, ok := f.RunsTotal[repo]; ok {
+		total = n
+	}
+	return runs[min(from, len(runs)):min(to, len(runs))], total, nil
+}
+
+// RunPages returns the page of each ListRunsPage call.
+func (f *Fake) RunPages() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]int(nil), f.pages...)
+}
+
+// Filters returns the filter of each ListRuns and ListRunsPage call.
 func (f *Fake) Filters() []github.RunFilter {
 	f.mu.Lock()
 	defer f.mu.Unlock()

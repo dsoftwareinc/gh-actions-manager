@@ -37,7 +37,7 @@ func TestFilterWindowShowsTheFilter(t *testing.T) {
 	tv.press("/")
 	screen := tv.screen()
 	for _, want := range []string{"Filter runs", "◂ CI (ci.yml) ▸", "branch        main", "◂ failure ▸", "commit",
-		"pull request", "ctrl+x clear all", "[1] Runs", "[3] Log"} {
+		"pull request", "ctrl+x clear all", "[1] 2 Runs", "[3] Log"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("screen lacks %q:\n%s", want, screen)
 		}

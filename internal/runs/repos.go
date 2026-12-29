@@ -460,7 +460,7 @@ func (v *runsView) show() tea.Cmd {
 		_, cmd := v.Update(msg)
 		cmds = append(cmds, cmd)
 	}
-	if v.limit > maxHiddenRuns { // hidden, it only loaded the first ones
+	if max(v.limit, v.runsWanted) > min(v.limit, maxHiddenRuns) { // hidden, it only loaded the first ones
 		cmds = append(cmds, v.loadRuns())
 	}
 	if v.runsLoaded {
@@ -476,23 +476,8 @@ func (v *runsView) show() tea.Cmd {
 // requests.
 func deferWhileHidden(msg tea.Msg) bool {
 	switch msg.(type) {
-	case tea.WindowSizeMsg, runsMsg, refreshTickMsg, downloadProgressMsg, downloadDoneMsg, logSavedMsg:
+	case tea.WindowSizeMsg, runsMsg, olderRunsMsg, refreshTickMsg, downloadProgressMsg, downloadDoneMsg, logSavedMsg:
 		return false
 	}
 	return true
-}
-
-// mergeRuns adds the older runs known to the newest ones, up to limit.
-func mergeRuns(newest, known []github.WorkflowRun, limit int) []github.WorkflowRun {
-	ids := map[int64]bool{}
-	for _, r := range newest {
-		ids[r.ID] = true
-	}
-	merged := newest[:len(newest):len(newest)]
-	for _, r := range known {
-		if len(merged) < limit && !ids[r.ID] {
-			merged = append(merged, r)
-		}
-	}
-	return merged
 }

@@ -443,10 +443,10 @@ func firstLine(s string) string {
 }
 
 func (v *runsView) runsTitle() string {
-	if !v.runsLoaded {
+	if !v.runsLoaded || len(v.runs) == 0 {
 		return "[1] Runs"
 	}
-	return fmt.Sprintf("[1] Runs · %d", len(v.runs))
+	return "[1] " + countOf(len(v.runs), v.runsTotal, "Run")
 }
 
 func (v *runsView) runLines(r rect) []string {
@@ -510,6 +510,9 @@ func (v *runsView) runLines(r rect) []string {
 		lines = append(lines,
 			marker+statusIcon(run.Status, run.Conclusion)+" "+title,
 			marker+"  "+styleFaint.Render(strings.Join(nonEmpty(details), " · ")))
+	}
+	if end := v.runsEndLine(); end != "" && v.runList.offset+len(lines)/2 == len(v.runs) && len(lines) < r.h-2 {
+		lines = append(lines, styleFaint.Render(" "+end))
 	}
 	return lines
 }

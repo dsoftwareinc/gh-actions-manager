@@ -90,6 +90,9 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   - `window.go`, `form.go`: a window over the panes, and the form of text, list and checkbox fields in it. `filter.go`
     (`/`), `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs) and `rerun.go` (`ctrl+r`) are such
     windows. A response names its window, and is dropped once that has closed.
+  - `runpages.go`: older runs load near the end of the list, as a run's jobs do. A refresh asks for the newest runs and
+    joins those known to them by ID, never over a gap, reading on as far as the last one that hadn't completed. With a
+    status in the filter it asks for all of them again, as runs leave such a list.
   - `commitfilter.go`: `runsView.filter` keeps the commit or the pull request as typed, and `resolveFilter` finds the
     full SHA that GitHub needs, in the command that asks for the runs. `runsView.commit` is the last one found.
   - `attempts.go`: `{` and `}` show the earlier attempts of a run. `runsView.attempt` is the one shown, 0 for the

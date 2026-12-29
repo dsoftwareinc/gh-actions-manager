@@ -144,6 +144,8 @@ gh actions-manager --repo OWNER/REPO runs --status failure
   beside them (under them in a narrow terminal). Jobs named `group / job`, as reusable workflows name theirs, are
   grouped. Jobs load 100 at a time, the next as you move down to the last ones, and the pane's title counts them
   (`[2] 100/500 Jobs`).
+- Older runs load as you move down, 100 at a time, and the pane's title counts them (`[1] 50/31355 Runs`). GitHub lists
+  only the first 1,000 runs of a filter, except when it only names a workflow.
 - Started in a folder that isn't in a git repository, the view looks for clones in its sub-folders, 3 levels down, and
   shows the first one. `r`, or a click on the repository's name at the top (`OWNER/REPO ▾`), lists them all with the
   status of their newest runs, to choose another; `/` there narrows the list to those that match what you type. Those
@@ -211,7 +213,7 @@ Flags:
       --commit string       Show the runs of a commit, by its full or short SHA
   -e, --event string        Show the runs triggered by an event, e.g. push
       --interval duration   Time between refreshes, 0 to turn them off (default 30s)
-  -L, --limit int           Number of runs to show (default 50)
+  -L, --limit int           Number of runs to load at first; more load as you move down (default 50)
       --pr string           Show the runs of a pull request's latest commit, by its number, e.g. 123
   -s, --status string       Show the runs with a status or conclusion, e.g. in_progress or failure
   -w, --workflow string     Show the runs of a workflow, by file name (ci.yml) or ID
@@ -459,7 +461,7 @@ Flags:
       --github-token string   GitHub token to use. Defaults to GH_TOKEN or GITHUB_TOKEN, then to "gh auth token"
   -h, --help                  help for gh actions-manager
       --interval duration     Time between refreshes, 0 to turn them off (default 30s)
-  -L, --limit int             Number of runs to show (default 50)
+  -L, --limit int             Number of runs to load at first; more load as you move down (default 50)
   -m, --major-only            Update major versions only, e.g., v1.2.3 will not be upgraded to v1.2.4 but to v2
       --pr string             Show the runs of a pull request's latest commit, by its number, e.g. 123
       --repo string           Repository to analyze, a local directory, OWNER/REPO or a GitHub URL (default ".")

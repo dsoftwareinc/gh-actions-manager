@@ -191,7 +191,7 @@ func TestRunsViewShowsWhyTheLatestRunFailed(t *testing.T) {
 	}
 	screen := tv.screen()
 	for _, want := range []string{
-		"owner/repo", "Runs · 2", "✗ Fix the flaky test", "CI #12 · main · push · octocat · 5m ago · 11s",
+		"owner/repo", "2 Runs", "✗ Fix the flaky test", "CI #12 · main · push · octocat · 5m ago · 11s",
 		"● Add a feature", "Jobs · CI #12", "✓ lint", "✗ test", "Log · test",
 		"── 3. Run go test ./... · failed · 5s", "--- FAIL: TestX", "Error: Process completed with exit code 1.",
 	} {

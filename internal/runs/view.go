@@ -63,6 +63,12 @@ type runsView struct {
 	refreshedAt time.Time
 	runList     listCursor
 
+	// Older runs load as the selection nears the end (see runpages.go).
+	runsTotal    int  // the runs there are, as GitHub counts them, never fewer than those loaded
+	runsEnd      bool // GitHub gives no more after those loaded
+	olderLoading bool // more have been asked for
+	runsWanted   int  // the runs loaded when it was last shown, as a hidden view may keep fewer
+
 	// The jobs of the selected run.
 	jobsRunID   int64
 	jobs        []github.Job
@@ -160,11 +166,11 @@ type listCursor struct {
 
 type (
 	runsMsg struct {
-		seq     int
-		partial bool // only the newest runs were asked for
-		runs    []github.WorkflowRun
-		commit  string // the SHA the runs are for, if the filter has a commit or a pull request
-		err     error
+		seq    int
+		runs   []github.WorkflowRun // all those to show
+		total  int                  // the runs there are
+		commit string               // the SHA the runs are for, if the filter has a commit or a pull request
+		err    error
 	}
 	jobsMsg struct {
 		runID   int64
@@ -267,20 +273,27 @@ func (v *runsView) scheduleRefresh() tea.Cmd {
 }
 
 func (v *runsView) loadRuns() tea.Cmd {
-	v.runsLoading = true
+	v.runsLoading, v.olderLoading = true, false
 	v.runsSeq++
-	seq, api, repo, filter, commit, limit := v.runsSeq, v.api, v.repo, v.filter, v.commit, v.limit
-	partial := v.hidden && limit > maxHiddenRuns
-	if partial {
-		limit = maxHiddenRuns
-	}
+	seq, api, repo, filter, commit := v.runsSeq, v.api, v.repo, v.filter, v.commit
+	limit, wanted, known, hidden := v.limit, max(v.limit, v.runsWanted), v.runs, v.hidden
 	return func() tea.Msg {
 		resolved, err := resolveFilter(api, repo, filter, commit)
 		if err != nil {
 			return runsMsg{seq: seq, err: err}
 		}
-		runs, err := api.ListRuns(repo, resolved, limit)
-		return runsMsg{seq: seq, partial: partial, runs: printableRuns(runs), commit: resolved.Commit, err: err}
+		if resolved.Commit != commit { // the pull request has another one
+			known, wanted = nil, limit
+		}
+		if resolved.Status != "" {
+			limit = wanted
+		}
+		refresh := refreshRuns
+		if hidden {
+			refresh = refreshHiddenRuns
+		}
+		runs, total, err := refresh(api, repo, resolved, limit, known)
+		return runsMsg{seq: seq, runs: printableRuns(runs), total: total, commit: resolved.Commit, err: err}
 	}
 }
 
@@ -367,6 +380,9 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, v.handleWheel(msg)
 	case runsMsg:
 		return v, v.runsLoaded_(msg)
+	case olderRunsMsg:
+		v.olderRunsLoaded(msg)
+		return v, nil
 	case jobsMsg:
 		cmd := v.jobsLoaded_(msg)
 		return v, tea.Batch(cmd, v.followFailures())
@@ -425,7 +441,7 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.hidden {
 			v.hiddenTicks++
 		}
-		if !v.runsLoading && v.hiddenTicks%hiddenRefresh == 0 {
+		if !v.runsLoading && !v.olderLoading && v.hiddenTicks%hiddenRefresh == 0 {
 			cmd = v.loadRuns()
 		}
 		return v, tea.Batch(cmd, v.scheduleRefresh())
@@ -452,12 +468,10 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 		v.runsErr = msg.err
 		return nil
 	}
-	if msg.partial {
-		msg.runs = mergeRuns(msg.runs, v.runs, v.limit)
-	}
 	v.commit = msg.commit
 	v.seen.add(msg.runs)
 	selected, hadSelection := v.selectedRun()
+	v.countRuns(msg.runs, msg.total)
 	v.runs, v.runsLoaded, v.runsErr, v.refreshedAt = msg.runs, true, nil, v.now()
 	v.runList.index = 0
 	if hadSelection {
@@ -473,7 +487,8 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 	if v.hidden {
 		return recheck
 	}
-	return tea.Batch(recheck, v.followRuns())
+	v.runsWanted = len(v.runs)
+	return tea.Batch(recheck, v.followRuns(), v.loadOlderRuns())
 }
 
 // followRuns shows the jobs of the selected run once the runs have loaded, reloading them if they may have changed.
@@ -904,10 +919,8 @@ func (v *runsView) handleWheel(m tea.MouseWheelMsg) tea.Cmd {
 	case delta == 0:
 		return nil
 	case p == paneRuns:
-		v.startedRun = 0
 		v.runList.index += delta
-		v.clampRuns()
-		return v.runSelectionChanged()
+		return v.runsMoved()
 	case p == paneArtifacts:
 		v.artifactList.index += delta
 		v.clampArtifacts()
@@ -926,9 +939,8 @@ func (v *runsView) clickRun(row int) tea.Cmd {
 	if row/2 >= v.innerHeight(paneRuns)/2 || i >= len(v.runs) {
 		return nil
 	}
-	v.runList.index, v.startedRun = i, 0
-	v.clampRuns()
-	return v.runSelectionChanged()
+	v.runList.index = i
+	return v.runsMoved()
 }
 
 // clickJob selects the job or step drawn on a line of the jobs pane. A click on a job's ▸ or ▾ also shows or hides
@@ -969,7 +981,7 @@ func (v *runsView) focusNext(delta int) {
 // refresh reloads the runs, the selected run's jobs, and the log or the workflow file shown if it failed to load.
 func (v *runsView) refresh() tea.Cmd {
 	var cmds []tea.Cmd
-	if !v.runsLoading {
+	if !v.runsLoading && !v.olderLoading {
 		cmds = append(cmds, v.loadRuns())
 	}
 	if run, ok := v.selectedRun(); ok && !v.jobsLoading && !v.moreJobs {
@@ -1008,9 +1020,7 @@ func (v *runsView) handleRunsKey(key string) tea.Cmd {
 	default:
 		return nil
 	}
-	v.startedRun = 0
-	v.clampRuns()
-	return v.runSelectionChanged()
+	return v.runsMoved()
 }
 
 func (v *runsView) handleJobsKey(key string) tea.Cmd {
@@ -1223,8 +1233,15 @@ func (v *runsView) revealLine(line int) {
 
 func (v *runsView) clampRuns() {
 	v.runList.index = min(max(v.runList.index, 0), max(len(v.runs)-1, 0))
-	visible := max(1, v.innerHeight(paneRuns)/2)
-	v.runList.offset = clampOffset(v.runList.offset, v.runList.index, visible, len(v.runs))
+	height := v.innerHeight(paneRuns)
+	visible, shown, n := max(1, height/2), v.runList.index, len(v.runs)
+	if v.runsEndLine() != "" && visible > 1 && height%2 == 0 { // it is in sight with the last run
+		if shown == n-1 {
+			shown++
+		}
+		n++
+	}
+	v.runList.offset = clampOffset(v.runList.offset, shown, visible, n)
 }
 
 func (v *runsView) clampJobs() {

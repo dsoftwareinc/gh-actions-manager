@@ -53,7 +53,11 @@ type API interface {
 	// PutFile commits new content for an existing file to the default branch.
 	PutFile(repo, path, message string, content []byte, sha string) error
 	// ListRuns returns up to limit of the latest workflow runs, newest first.
-	ListRuns(repo string, filter RunFilter, limit int) ([]WorkflowRun, error)
+	// It also returns how many there are.
+	ListRuns(repo string, filter RunFilter, limit int) (runs []WorkflowRun, total int, err error)
+	// ListRunsPage returns a page of 100 of those runs, from page 1, and how many there are. With a filter other than
+	// a workflow, GitHub gives the first 1,000 only, whatever the total.
+	ListRunsPage(repo string, filter RunFilter, page int) (runs []WorkflowRun, total int, err error)
 	// ListJobs returns a page of the jobs of the latest attempt of a workflow run, from page 1, and the number of
 	// jobs the attempt has.
 	ListJobs(repo string, runID int64, page int) (jobs []Job, total int, err error)
@@ -351,7 +355,26 @@ type RunFilter struct {
 
 const maxPerPage = 100
 
-func (r *restAPI) ListRuns(repo string, filter RunFilter, limit int) ([]WorkflowRun, error) {
+func (r *restAPI) ListRuns(repo string, filter RunFilter, limit int) (runs []WorkflowRun, total int, err error) {
+	perPage := min(max(limit, 1), maxPerPage)
+	for page := 1; len(runs) < limit; page++ {
+		more, n, err := r.listRuns(repo, filter, perPage, page)
+		if err != nil {
+			return nil, 0, err
+		}
+		runs, total = append(runs, more...), n
+		if len(more) < perPage {
+			break
+		}
+	}
+	return runs[:min(len(runs), limit)], total, nil
+}
+
+func (r *restAPI) ListRunsPage(repo string, filter RunFilter, page int) ([]WorkflowRun, int, error) {
+	return r.listRuns(repo, filter, maxPerPage, page)
+}
+
+func (r *restAPI) listRuns(repo string, filter RunFilter, perPage, page int) ([]WorkflowRun, int, error) {
 	p := repoPath(repo) + "/actions/runs"
 	if filter.Workflow != "" {
 		p = repoPath(repo) + "/actions/workflows/" + url.PathEscape(filter.Workflow) + "/runs"
@@ -365,23 +388,16 @@ func (r *restAPI) ListRuns(repo string, filter RunFilter, limit int) ([]Workflow
 			query.Set(name, value)
 		}
 	}
-	perPage := min(max(limit, 1), maxPerPage)
 	query.Set("per_page", strconv.Itoa(perPage))
-	var runs []WorkflowRun
-	for page := 1; len(runs) < limit; page++ {
-		query.Set("page", strconv.Itoa(page))
-		var resp struct {
-			WorkflowRuns []WorkflowRun `json:"workflow_runs"`
-		}
-		if err := r.client.Do(http.MethodGet, p+"?"+query.Encode(), nil, &resp); err != nil {
-			return nil, wrapNotFound(err, http.StatusNotFound)
-		}
-		runs = append(runs, resp.WorkflowRuns...)
-		if len(resp.WorkflowRuns) < perPage {
-			break
-		}
+	query.Set("page", strconv.Itoa(page))
+	var resp struct {
+		TotalCount   int           `json:"total_count"`
+		WorkflowRuns []WorkflowRun `json:"workflow_runs"`
 	}
-	return runs[:min(len(runs), limit)], nil
+	if err := r.client.Do(http.MethodGet, p+"?"+query.Encode(), nil, &resp); err != nil {
+		return nil, 0, wrapNotFound(err, http.StatusNotFound)
+	}
+	return resp.WorkflowRuns, resp.TotalCount, nil
 }
 
 func (r *restAPI) ListJobs(repo string, runID int64, page int) ([]Job, int, error) {

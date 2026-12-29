@@ -152,7 +152,7 @@ func TestRepoPicker(t *testing.T) {
 	if !strings.HasPrefix(tr.header(), " o/a ▾ ") || !strings.Contains(tr.View().WindowTitle, "o/a") {
 		t.Errorf("header %q", tr.header())
 	}
-	if !strings.HasPrefix(strings.Split(tr.screen(), "\n")[1], "╭─ [1] Runs") {
+	if !strings.HasPrefix(strings.Split(tr.screen(), "\n")[1], "╭─ [1] 2 Runs") {
 		t.Errorf("the panes should follow the header:\n%s", tr.screen())
 	}
 
@@ -665,20 +665,14 @@ func TestReposStartingFilter(t *testing.T) {
 
 func TestReposManyRunsAtOnce(t *testing.T) {
 	fake := newReposAPI()
-	var many []github.WorkflowRun
-	for i := range 250 {
-		run := testRuns()[0]
-		run.ID, run.RunNumber = int64(1000+i), 1000-i
-		many = append(many, run)
-	}
-	fake.Runs["o/b"] = many
+	fake.Runs["o/b"] = manyRuns(250)
 	tr := newTestRepos(t, fake, runsViewOptions{limit: 200}, 140, 30, "o/a", "o/b")
 	if limits := fake.Limits(); limits[1] != 100 {
 		t.Errorf("limits %v: a hidden repository should ask for a single page", limits)
 	}
 	tr.press(">", "G")
-	if n := len(tr.view().runs); n != 200 {
-		t.Fatalf("%d runs shown, want 200", n)
+	if n := len(tr.view().runs); n != 250 {
+		t.Fatalf("%d runs shown, want 250", n)
 	}
 	id := tr.view().jobsRunID
 	tr.press("<")

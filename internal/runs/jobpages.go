@@ -120,13 +120,19 @@ func (v *runsView) moreJobsLoaded(msg jobsMsg) tea.Cmd {
 // jobsCount counts the jobs of the run for the jobs pane's title, "100/500 Jobs": those loaded out of the run's,
 // until all are.
 func (v *runsView) jobsCount() string {
-	switch {
-	case !v.jobsLoaded || v.jobsTotal == 0:
+	if !v.jobsLoaded || v.jobsTotal == 0 {
 		return ""
-	case len(v.jobs) < v.jobsTotal:
-		return fmt.Sprintf("%d/%d Jobs", len(v.jobs), v.jobsTotal)
-	case v.jobsTotal == 1:
-		return "1 Job"
 	}
-	return fmt.Sprintf("%d Jobs", v.jobsTotal)
+	return countOf(len(v.jobs), v.jobsTotal, "Job")
+}
+
+// countOf counts what is loaded out of all there is, "100/500 Jobs", until all is: "500 Jobs".
+func countOf(loaded, total int, noun string) string {
+	switch {
+	case loaded < total:
+		return fmt.Sprintf("%d/%d %ss", loaded, total, noun)
+	case total == 1:
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", total, noun)
 }

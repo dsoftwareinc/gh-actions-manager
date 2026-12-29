@@ -373,7 +373,10 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 			runs = append(runs, run.json())
 		}
 	}
-	reply(w, object{"total_count": len(runs), "workflow_runs": runs})
+	page, _ := strconv.Atoi(q.Get("page"))
+	size, _ := strconv.Atoi(q.Get("per_page"))
+	from := min(max(page-1, 0)*size, len(runs))
+	reply(w, object{"total_count": len(runs), "workflow_runs": runs[from:min(from+size, len(runs))]})
 }
 
 func (s *server) jobLog(w http.ResponseWriter, r *http.Request) {
