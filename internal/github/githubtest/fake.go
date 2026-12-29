@@ -4,7 +4,9 @@ package githubtest
 import (
 	"fmt"
 	"io"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,8 @@ type Fake struct {
 	Environments    map[string][]string // repo -> environments
 	Dispatches      []Dispatch
 	DispatchedRun   int64 // the run ID DispatchWorkflow returns
+
+	FilesTruncated bool // what ListFiles says
 
 	Reruns  []Rerun
 	Cancels []Cancel
@@ -174,6 +178,14 @@ func (f *Fake) ListDir(repo, dir string) ([]string, error) {
 		}
 	}
 	return paths, nil
+}
+
+// ListFiles returns the files added with AddFile, whatever the ref.
+func (f *Fake) ListFiles(repo, ref string) ([]string, bool, error) {
+	if err := f.record("ListFiles"); err != nil {
+		return nil, false, err
+	}
+	return slices.Sorted(maps.Keys(f.files[repo])), f.FilesTruncated, nil
 }
 
 func (f *Fake) GetFile(repo, path string) ([]byte, string, error) {

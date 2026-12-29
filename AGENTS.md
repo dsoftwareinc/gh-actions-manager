@@ -59,8 +59,8 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     `memo` cache so each release and commit is fetched once. SemVer-ish tags are compared numerically
     (`compareVersions`, `--major-only` compares majors only); 40-char SHA pins are compared by commit date against
     the commit of the latest release.
-  - `workflow.go`: YAML parsing of workflows and actions (`steps[].uses` in file order) and `applyUpdates`, which rewrites whole
-    `name@version` references only.
+  - `workflow.go`: YAML parsing of workflows and actions (`steps[].uses` in file order) and `applyUpdates`, which
+    rewrites whole `name@version` references only.
 - **`internal/runs`**: `runs` (`NewCmd`; `Run` refuses to start without a terminal).
   - `reponame.go`: `githubRepoName` turns `--repo` into OWNER/REPO; for a local clone, from its git remotes on the
     API's host, preferring as gh does the one `gh repo set-default` chose, then `upstream`, `github`, `origin`.

@@ -378,7 +378,8 @@ actions/setup-python@v4
 release-drafter/release-drafter@v5
 ```
 
-With `--json`, prints the actions as a JSON array of objects with `name`, `version`, and `workflow` (the path of the workflow or action).
+With `--json`, prints the actions as a JSON array of objects with `name`, `version`, and `workflow` (the path of the
+workflow or action).
 An action with no `@version`, such as a local action or a Docker image, has an empty `version`:
 
 ```shell

@@ -607,3 +607,32 @@ func TestRESTGetFileOfWhatIsNoFile(t *testing.T) {
 		}
 	}
 }
+
+func TestRESTListFiles(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.EscapedPath() + "?" + r.URL.RawQuery {
+		case "/repos/owner/repo/git/trees/feature%2Fx?recursive=1":
+			writeJSON(w, http.StatusOK, map[string]any{"truncated": true, "tree": []map[string]string{
+				{"mode": "040000", "type": "tree", "path": "a"},
+				{"mode": "100644", "type": "blob", "path": "a/action.yml"},
+				{"mode": "120000", "type": "blob", "path": "link/action.yml"},
+				{"mode": "100755", "type": "blob", "path": "run.sh"},
+				{"mode": "160000", "type": "commit", "path": "sub"},
+			}})
+		case "/repos/owner/empty/git/trees/main?recursive=1":
+			writeJSON(w, http.StatusConflict, map[string]string{"message": "Git Repository is empty."})
+		default:
+			notFoundHandler(w, r)
+		}
+	})
+	paths, truncated, err := a.ListFiles("owner/repo", "feature/x")
+	if want := []string{"a/action.yml", "run.sh"}; err != nil || !truncated || !slices.Equal(paths, want) {
+		t.Errorf("got %q, truncated %v, %v; want %q, truncated", paths, truncated, err, want)
+	}
+	if paths, truncated, err := a.ListFiles("owner/empty", "main"); err != nil || truncated || len(paths) != 0 {
+		t.Errorf("an empty repository: got %q, truncated %v, %v", paths, truncated, err)
+	}
+	if _, _, err := a.ListFiles("owner/repo", "missing"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}

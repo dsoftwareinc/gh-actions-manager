@@ -41,6 +41,9 @@ type API interface {
 	Commit(repo, ref string) (Commit, error)
 	// ListDir returns the paths of the files (not subdirectories) in dir on the default branch.
 	ListDir(repo, dir string) ([]string, error)
+	// ListFiles returns the paths of all the files at ref, a branch, tag or commit, without symbolic links and
+	// submodules. truncated is set if GitHub cut the list short, as it does for a huge repository.
+	ListFiles(repo, ref string) (paths []string, truncated bool, err error)
 	// GetFile returns the content of a file on the default branch and its blob SHA, needed to update it.
 	GetFile(repo, path string) (content []byte, sha string, err error)
 	// GetFileAt returns the content of a file at ref, a commit SHA, branch or tag.
@@ -187,6 +190,31 @@ func (r *restAPI) ListDir(repo, dir string) ([]string, error) {
 		}
 	}
 	return paths, nil
+}
+
+func (r *restAPI) ListFiles(repo, ref string) ([]string, bool, error) {
+	var resp struct {
+		Truncated bool `json:"truncated"`
+		Tree      []struct {
+			Path string `json:"path"`
+			Mode string `json:"mode"`
+			Type string `json:"type"`
+		} `json:"tree"`
+	}
+	p := repoPath(repo) + "/git/trees/" + url.PathEscape(ref) + "?recursive=1"
+	if err := r.client.Do(http.MethodGet, p, nil, &resp); ErrorStatus(err) == http.StatusConflict {
+		return nil, false, nil // the repository is empty
+	} else if err != nil {
+		return nil, false, wrapNotFound(err, http.StatusNotFound)
+	}
+	const symlink = "120000"
+	var paths []string
+	for _, e := range resp.Tree {
+		if e.Type == "blob" && e.Mode != symlink {
+			paths = append(paths, e.Path)
+		}
+	}
+	return paths, resp.Truncated, nil
 }
 
 func (r *restAPI) GetFile(repo, path string) ([]byte, string, error) {
