@@ -1,6 +1,6 @@
 # gh actions-manager
 
-Debug CI failures without leaving your terminal, and keep your pinned actions current.
+Review your GitHub Actions from the terminal: browse the runs, read their logs, and find out why one failed.
 
 ![A failed run opens on its error; then a search of its log](docs/runs.gif)
 
@@ -8,8 +8,10 @@ Debug CI failures without leaving your terminal, and keep your pinned actions cu
   `e`, `[` `]` and `/` move through it.
 - **Nothing to set up.** A [GitHub CLI](https://cli.github.com/) extension that uses your `gh` login, in any clone,
   or on any repository with `--repo OWNER/REPO` or its URL.
-- **One tool for your CI.** Browse runs, start workflows, approve deployments and download artifacts, and update
-  outdated actions in local clones or remote repositories, keeping those pinned to a commit pinned.
+- **Act on a run where you read it.** Approve its deployments, download its artifacts, read its workflow file, or start
+  a workflow by hand.
+
+It can also [update outdated actions](#update-actions) in your workflows.
 
 Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in your IDE: for JetBrains IDEs, see the
 [GitHub Actions Manager plugin](https://plugins.jetbrains.com/plugin/19347-github-actions-manager).
@@ -24,7 +26,9 @@ Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in yo
 - [Run a workflow by hand](#run-a-workflow-by-hand), with a form for its inputs.
 - [Approve deployments](#approve-deployments) that wait for a review.
 - [Open it in Neovim](#in-neovim), in a float over your code.
-- [Update outdated actions](#update-actions) and reusable workflows, keeping those pinned to a commit SHA pinned.
+
+And on the side, for the workflow files themselves: [update outdated actions](#update-actions), and
+[list workflows](#list-workflows) and [the actions they use](#list-actions), as JSON too.
 
 ## Installation
 
@@ -52,21 +56,6 @@ platform from the [releases page](https://github.com/dsoftwareinc/gh-actions-man
 go install github.com/dsoftwareinc/gh-actions-manager/v2@latest
 ```
 
-### Coming from `gh actions-update` or `github-actions-cli`
-
-> [!NOTE]
-> From v2.0.0 on, this extension is written in Go. Up to v1.2.5 it was the `github-actions-cli` Python package, which
-> is no longer maintained. The `analyze-orgs` command was dropped in the rewrite; see the [changelog](CHANGELOG.md)
-> for the other changes.
->
-> The extension used to be called `gh actions-update` (repository `dsoftwareinc/gh-actions-update`). To switch an
-> existing install to the new name:
->
-> ```shell
-> gh extension remove actions-update
-> gh extension install dsoftwareinc/gh-actions-manager
-> ```
-
 ### In Neovim
 
 [gh-actions-manager.nvim](https://github.com/dsoftwareinc/gh-actions-manager.nvim) opens the runs in a float, as LazyVim
@@ -88,7 +77,18 @@ their logs:
 gh actions-manager
 ```
 
-A failed run opens on its first error. Press `?` in the view for its keys; see [`runs`](#runs-default) for more.
+A failed run opens on its first error. `enter` goes from the runs to the jobs, then to the log, `/` filters the runs or
+searches the log, and `?` lists all the keys. See [`runs`](#runs-default) for more.
+
+To start with the runs you are after, filter them:
+
+```shell
+# The failed runs
+gh actions-manager --status failure
+
+# The runs of a workflow on a branch
+gh actions-manager --workflow ci.yml --branch main
+```
 
 To use a repository without cloning it, pass its name or its GitHub URL with `--repo`, before any command:
 
@@ -100,50 +100,11 @@ gh actions-manager --repo OWNER/REPO
 gh actions-manager --repo https://github.com/OWNER/REPO
 ```
 
-To see which actions have updates available:
-
-```shell
-gh actions-manager update-actions
-```
-
-```text
-GitHub Actions CLI, scanning repo in /path/to/repo
-.github/workflows/publish.yml (Upload Python Package):
-	actions/checkout                           v5 ==> v7.0.1
-	actions/setup-python                       v6 ==> v7.1.0
-	pypa/gh-action-pypi-publish        release/v1
-```
-
-Actions with an `==>` have a newer version available. To apply the updates, pass `--update`:
-
-```shell
-gh actions-manager update-actions --update
-```
-
-If your workflows pin major tags (`actions/checkout@v5`), add `-m` to keep them that way. Without it, the latest
-full version is suggested (`v7.0.1`), and even an up-to-date `@v7` is flagged because `v7.0.1` is newer:
-
-```shell
-gh actions-manager update-actions -m --update
-```
-
-```text
-.github/workflows/publish.yml (Upload Python Package):
-	actions/checkout                           v5 ==> v7
-	actions/setup-python                       v6 ==> v7
-	pypa/gh-action-pypi-publish        release/v1
-```
-
-Actions pinned to a commit SHA are flagged when the commit of the latest release is newer than the pinned one. They stay
-pinned when updated: `actions/checkout@<old SHA> # v5.0.0` becomes `actions/checkout@<new SHA> # v7.0.1`.
-
-Reusable workflows that a job calls (`uses: OWNER/REPO/.github/workflows/build.yml@v1`) are checked like actions.
-
 ## Authentication
 
 If you are logged in with `gh auth login`, there is nothing else to set up: the extension uses your GitHub CLI token.
 
-A token is needed to query the GitHub API for the latest action versions. It is taken from, in order:
+The token is used to read the runs, jobs, logs and artifacts of a repository. It is taken from, in order:
 
 1. the `--github-token` option
 2. the `GH_TOKEN` or `GITHUB_TOKEN` environment variable
@@ -152,12 +113,13 @@ A token is needed to query the GitHub API for the latest action versions. It is 
 Without a token, the extension still works with public repositories, but GitHub allows only 60 unauthenticated API
 requests per hour.
 
-Updating a **remote** repository commits to it, so the token needs push access to that repository.
+Some features need more access:
 
-The `runs` view uses the same token to read the runs, jobs, logs and artifacts of a repository.
-Running a workflow by hand needs write access to the repository's Actions (the `repo` scope for a classic token).
+- Running a workflow by hand needs write access to the repository's Actions (the `repo` scope for a classic token).
+- Approving deployments needs you to be a required reviewer of the environment.
+- Updating the actions of a **remote** repository commits to it, so the token needs push access to that repository.
 
-## Commands
+## Reviewing runs
 
 ### `runs` (default)
 
@@ -272,6 +234,10 @@ order. `enter` shows the one selected, `esc` goes back to the whole list.
 
 ![Approving a deployment to production](docs/approve.gif)
 
+## Workflow files
+
+Next to the `runs` view, a few commands work on the workflow files of a repository, in a local clone or a remote one.
+
 ### `update-actions`
 
 Lists actions that have updates available. Pass `--update` (`-u`) to apply the changes: local workflow files are
@@ -296,6 +262,37 @@ gh actions-manager --repo OWNER/REPO update-actions --update
 # Use a custom commit message when updating a remote repository
 gh actions-manager --repo OWNER/REPO update-actions --update --commit-msg "chore: update actions"
 ```
+
+The output lists the actions of each workflow:
+
+```text
+GitHub Actions CLI, scanning repo in /path/to/repo
+.github/workflows/publish.yml (Upload Python Package):
+	actions/checkout                           v5 ==> v7.0.1
+	actions/setup-python                       v6 ==> v7.1.0
+	pypa/gh-action-pypi-publish        release/v1
+```
+
+Actions with an `==>` have a newer version available.
+
+If your workflows pin major tags (`actions/checkout@v5`), add `-m` to keep them that way. Without it, the latest
+full version is suggested (`v7.0.1`), and even an up-to-date `@v7` is flagged because `v7.0.1` is newer:
+
+```shell
+gh actions-manager update-actions -m --update
+```
+
+```text
+.github/workflows/publish.yml (Upload Python Package):
+	actions/checkout                           v5 ==> v7
+	actions/setup-python                       v6 ==> v7
+	pypa/gh-action-pypi-publish        release/v1
+```
+
+Actions pinned to a commit SHA are flagged when the commit of the latest release is newer than the pinned one. They stay
+pinned when updated: `actions/checkout@<old SHA> # v5.0.0` becomes `actions/checkout@<new SHA> # v7.0.1`.
+
+Reusable workflows that a job calls (`uses: OWNER/REPO/.github/workflows/build.yml@v1`) are checked like actions.
 
 ![Updating actions: a pinned one gets the new commit, and its version in the comment](docs/update-actions.gif)
 
@@ -381,7 +378,7 @@ Flags:
 ## Global options
 
 Global options can go before or after the command name, for example
-`gh actions-manager --repo OWNER/REPO -m update-actions`.
+`gh actions-manager runs --repo OWNER/REPO`.
 
 ```text
 Usage:
@@ -410,6 +407,21 @@ Flags:
       --version               version for gh actions-manager
   -w, --workflow string       Show the runs of a workflow, by file name (ci.yml) or ID
 ```
+
+## Coming from `gh actions-update` or `github-actions-cli`
+
+> [!NOTE]
+> From v2.0.0 on, this extension is written in Go. Up to v1.2.5 it was the `github-actions-cli` Python package, which
+> is no longer maintained. The `analyze-orgs` command was dropped in the rewrite; see the [changelog](CHANGELOG.md)
+> for the other changes.
+>
+> The extension used to be called `gh actions-update` (repository `dsoftwareinc/gh-actions-update`). To switch an
+> existing install to the new name:
+>
+> ```shell
+> gh extension remove actions-update
+> gh extension install dsoftwareinc/gh-actions-manager
+> ```
 
 ## Development
 
