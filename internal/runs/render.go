@@ -361,6 +361,12 @@ func (v *runsView) hints() []string {
 			"z zoom"}
 	case v.focus == paneArtifacts:
 		hints = []string{"↑↓ select", "enter download", panes, "v file", "y copy URL", "R refresh", "z zoom"}
+	case v.failuresShown:
+		back := "F log"
+		if v.fileShown {
+			back = "F file"
+		}
+		hints = []string{"↑↓ select", "enter log", "[ ] job", "/ search", back, panes, "y copy URL", "z zoom"}
 	case v.fileShown:
 		hints = []string{"↑↓ scroll", "[ ] job", "/ search", "v log", panes, "y copy URL", "w wrap", "z zoom"}
 	default:
@@ -369,6 +375,9 @@ func (v *runsView) hints() []string {
 	}
 	if run, ok := v.selectedRun(); ok && !v.help {
 		if v.focus == paneRuns || v.focus == paneJobs {
+			if failed(run.Conclusion) {
+				hints = slices.Insert(hints, slices.Index(hints, panes)+1, "F failures")
+			}
 			switch {
 			case failed(run.Conclusion):
 				hints = slices.Insert(hints, 2, "ctrl+r re-run")
@@ -594,6 +603,8 @@ func (v *runsView) jobLines(r rect) []string {
 func (v *runsView) logTitle() string {
 	var title string
 	switch {
+	case v.failuresShown:
+		title = v.failuresTitle()
 	case v.fileShown:
 		title = v.fileTitle()
 	case v.logJob.ID == 0:

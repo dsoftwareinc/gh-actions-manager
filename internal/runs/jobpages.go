@@ -55,8 +55,16 @@ func appendJobs(known, more []github.Job) []github.Job {
 // loadMoreJobs asks for the next page of the jobs of the run shown, once the selection is within a screenful of the
 // last row loaded.
 func (v *runsView) loadMoreJobs() tea.Cmd {
-	if !v.jobsLoaded || v.jobsLoading || v.moreJobs || len(v.jobs) >= v.jobsTotal ||
-		v.jobList.index < len(v.rows)-max(1, v.innerHeight(paneJobs)) {
+	if v.jobList.index < len(v.rows)-max(1, v.innerHeight(paneJobs)) {
+		return nil
+	}
+	return v.nextJobsPage()
+}
+
+// nextJobsPage asks for the next page of the jobs of the run shown, unless all have loaded or a request for them is on
+// its way.
+func (v *runsView) nextJobsPage() tea.Cmd {
+	if !v.jobsLoaded || v.jobsLoading || v.moreJobs || len(v.jobs) >= v.jobsTotal {
 		return nil
 	}
 	v.moreJobs = true
@@ -81,6 +89,9 @@ func (v *runsView) moreJobsLoaded(msg jobsMsg) tea.Cmd {
 		return nil
 	case msg.err != nil:
 		v.status = "Can't load more jobs: " + firstLine(msg.err.Error())
+		if v.failures != nil {
+			v.failures.pagesFailed = true
+		}
 		v.clampJobs()
 		return nil
 	}

@@ -120,8 +120,19 @@ func TestHintsFit(t *testing.T) {
 }
 
 func TestHintsOfTheRun(t *testing.T) {
-	const rerun = "ctrl+r re-run"
+	const failures = "F failures"
 	tv := newTestView(t, newTestRunsAPI(), 200, 30) // on the failed run
+	for _, key := range []string{"1", "2"} {
+		if tv.press(key); !strings.Contains(footer(tv), failures) {
+			t.Errorf("failed run, pane %s: footer %q", key, footer(tv))
+		}
+	}
+	if tv.press("1", "down"); strings.Contains(footer(tv), failures) {
+		t.Errorf("run in progress: footer %q", footer(tv))
+	}
+
+	const rerun = "ctrl+r re-run"
+	tv = newTestView(t, newTestRunsAPI(), 200, 30) // on the failed run
 	for key, want := range map[string]bool{"1": true, "2": true, "3": false} {
 		tv.press(key)
 		if got := strings.Contains(footer(tv), rerun); got != want {

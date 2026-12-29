@@ -128,8 +128,11 @@ func (f *workflowFile) jobLine(name string) int {
 	return 0
 }
 
-// text is what the log pane shows: the selected job's log, or the run's workflow file.
+// text is what the log pane shows: the selected job's log, the run's workflow file, or its failures.
 func (v *runsView) text() *textPane {
+	if v.failuresShown {
+		return &v.failures.pane
+	}
 	if v.fileShown {
 		return &v.file
 	}
@@ -137,15 +140,19 @@ func (v *runsView) text() *textPane {
 }
 
 func (v *runsView) renderText(keepOffset bool) {
-	if v.fileShown {
+	switch {
+	case v.failuresShown:
+		v.buildFailures() // it always stays where it was scrolled to
+	case v.fileShown:
 		v.renderFile(keepOffset)
-	} else {
+	default:
 		v.renderLog(keepOffset)
 	}
 }
 
 func (v *runsView) toggleFile() tea.Cmd {
-	v.fileShown = !v.fileShown
+	v.fileShown = v.failuresShown || !v.fileShown
+	v.failuresShown = false
 	return v.syncFile()
 }
 

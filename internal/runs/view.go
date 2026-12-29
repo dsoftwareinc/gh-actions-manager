@@ -96,6 +96,11 @@ type runsView struct {
 	fileAt    fileSelection
 	files     map[fileKey]*workflowFile
 
+	// The errors of the selected run's failed jobs, shown instead of the log or the file when failuresShown is set.
+	failuresShown bool
+	failures      *failuresList           // of the selected run, nil until it is shown
+	failureCache  map[int64]failureResult // job ID -> what its log says
+
 	artifacts    map[int64]artifactsSnapshot // run ID -> its artifacts
 	artifactList listCursor
 	downloads    *downloads
@@ -216,6 +221,7 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		hasToken:    opts.hasToken,
 		recheck:     opts.recheck,
 
+		failureCache:  map[int64]failureResult{},
 		deployments:   map[int64]deploymentsSnapshot{},
 		cancelAsked:   map[int64]int{},
 		workflowNames: map[string]string{},
@@ -305,14 +311,18 @@ func (v *runsView) loadLog(j github.Job) tea.Cmd {
 	v.logLoading = true
 	api, repo := v.api, v.repo
 	return func() tea.Msg {
-		body, err := api.JobLog(repo, j.ID)
-		if err != nil {
-			return logMsg{job: j, err: err}
-		}
-		defer body.Close()
-		log, err := parseJobLog(body, j)
+		log, err := fetchLog(api, repo, j)
 		return logMsg{job: j, log: log, err: err}
 	}
+}
+
+func fetchLog(api github.API, repo string, j github.Job) (*jobLog, error) {
+	body, err := api.JobLog(repo, j.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	return parseJobLog(body, j)
 }
 
 // later runs load after the debounce delay, unless the selection of p changes in between.
@@ -343,10 +353,13 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case runsMsg:
 		return v, v.runsLoaded_(msg)
 	case jobsMsg:
-		return v, v.jobsLoaded_(msg)
+		cmd := v.jobsLoaded_(msg)
+		return v, tea.Batch(cmd, v.followFailures())
 	case logMsg:
 		v.logLoaded(msg)
 		return v, nil
+	case failureMsg:
+		return v, v.failureLoaded(msg)
 	case artifactsMsg:
 		v.artifactsLoaded(msg)
 		return v, nil
@@ -535,7 +548,7 @@ func (v *runsView) runSelectionChanged() tea.Cmd {
 	v.resize() // the artifacts pane comes and goes with the run
 	v.buildRows()
 	v.selectDefaultJob()
-	cmd := v.jobSelectionChanged()
+	cmd := tea.Batch(v.jobSelectionChanged(), v.failuresOfNewRun())
 	if upToDate {
 		return tea.Batch(cmd, v.later(paneRuns, func() tea.Cmd { return v.loadMissingArtifacts(run) }))
 	}
@@ -549,6 +562,7 @@ func (v *runsView) clearJobs() {
 	v.rows, v.jobList, v.awaited = nil, listCursor{}, awaitedJobs{}
 	v.resize()
 	v.jobSelectionChanged()
+	v.failuresOfNewRun()
 }
 
 // jobSelectionChanged shows the log of the selected job, and its definition when the workflow file shows. Near the
@@ -735,6 +749,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		case v.text().query != "":
 			v.text().clearSearch()
 			v.renderText(true)
+		case v.failuresShown:
+			return v.toggleFailures()
 		case v.zoomed:
 			v.zoomed = false
 			v.resize()
@@ -744,6 +760,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.refresh()
 	case "v":
 		return v.toggleFile()
+	case "F":
+		return v.toggleFailures()
 	case "y":
 		return v.copyRunURL()
 	case "a":
@@ -905,7 +923,7 @@ func (v *runsView) refresh() tea.Cmd {
 		cmds = append(cmds, v.loadLog(v.logJob))
 		v.renderLog(false)
 	}
-	return tea.Batch(append(cmds, v.retryFile())...)
+	return tea.Batch(append(cmds, v.retryFile(), v.retryFailures())...)
 }
 
 func (v *runsView) handleRunsKey(key string) tea.Cmd {
@@ -1007,6 +1025,9 @@ func (v *runsView) scrollToSelectedStep() {
 }
 
 func (v *runsView) handleLogKey(key string) tea.Cmd {
+	if v.failuresShown {
+		return v.handleFailuresKey(key)
+	}
 	lv := &v.text().viewport
 	switch key {
 	case "up", "k":
@@ -1177,7 +1198,11 @@ func (v *runsView) resize() {
 		v.focus = paneJobs
 	}
 	l := v.layout()
-	for _, p := range []*textPane{&v.textPane, &v.file} {
+	panes := []*textPane{&v.textPane, &v.file}
+	if v.failures != nil {
+		panes = append(panes, &v.failures.pane)
+	}
+	for _, p := range panes {
 		p.viewport.SetWidth(max(0, l.log.w-2))
 		p.viewport.SetHeight(max(0, l.log.h-2))
 	}
@@ -1185,6 +1210,9 @@ func (v *runsView) resize() {
 	v.clampRuns()
 	v.clampJobs()
 	v.clampArtifacts()
+	if v.failures != nil {
+		v.failures.showSelected()
+	}
 }
 
 // logErrorText explains why a job's log couldn't be loaded.
