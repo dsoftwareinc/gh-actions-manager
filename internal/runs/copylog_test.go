@@ -19,7 +19,7 @@ func copied(t *testing.T, tv *testView) string {
 		return ""
 	}
 	msg := cmd()
-	if !isSetClipboard(msg) {
+	if !isForProgram(msg) {
 		t.Fatalf("Y led to %T", msg)
 	}
 	return fmt.Sprint(msg)
@@ -152,7 +152,7 @@ func TestReposCopyStep(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("nothing copied")
 	}
-	if msg := cmd(); !isSetClipboard(msg) || msg == tea.SetClipboard("")() {
+	if msg := cmd(); !isForProgram(msg) || msg == tea.SetClipboard("")() {
 		t.Errorf("the program gets %T", msg)
 	}
 }

@@ -37,6 +37,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"→ ←, l h, space", "show, hide a job's steps"},
 			{"/", "filter the runs (in the runs pane)"},
 			{"d", "run a workflow by hand (in the runs pane)"},
+			{"m", "tell me when the run finishes"},
 		}},
 	}, {
 		{"Log", [][2]string{

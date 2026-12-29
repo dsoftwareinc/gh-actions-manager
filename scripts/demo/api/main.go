@@ -602,6 +602,14 @@ func main() {
 		reply(w, object{"total_count": len(workflows), "workflows": workflows})
 	})
 	mux.HandleFunc("POST "+repo+"/actions/workflows/{workflow}/dispatches", locked(s.dispatch))
+	mux.HandleFunc("GET "+repo+"/actions/runs/{id}", locked(func(w http.ResponseWriter, r *http.Request) {
+		run := s.find(r)
+		if run == nil {
+			http.NotFound(w, r)
+			return
+		}
+		reply(w, run.json())
+	}))
 	mux.HandleFunc("GET "+repo+"/actions/runs/{id}/jobs", locked(func(w http.ResponseWriter, r *http.Request) {
 		if run := s.find(r); run != nil {
 			reply(w, object{"total_count": len(run.jobs), "jobs": run.jobsJSON(run.jobs)})

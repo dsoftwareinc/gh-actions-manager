@@ -108,23 +108,39 @@ func wrapCmd(repo int, cmd tea.Cmd) tea.Cmd {
 		case tea.QuitMsg:
 			return msg
 		default:
-			if isSetClipboard(msg) {
-				return msg // the program writes it to the terminal itself
+			if isForProgram(msg) {
+				return msg
 			}
 			return repoMsg{repo: repo, msg: msg}
 		}
 	}
 }
 
-// isSetClipboard reports whether msg is Bubble Tea's command message that sets the clipboard. The program handles it
-// itself, so it must reach the program unwrapped.
-func isSetClipboard(msg tea.Msg) bool {
-	return fmt.Sprintf("%T", msg) == "tea.setClipboardMsg"
+// isForProgram reports whether msg is one that Bubble Tea's program handles itself, by writing to the terminal, so
+// that it must reach it unwrapped.
+func isForProgram(msg tea.Msg) bool {
+	switch fmt.Sprintf("%T", msg) {
+	case "tea.setClipboardMsg", "tea.notificationMsg", "tea.requestNotificationSupportMsg", "tea.RawMsg":
+		return true
+	}
+	return false
 }
 
 func (t *reposView) deliver(repo int, msg tea.Msg) tea.Cmd {
-	_, cmd := t.repos[repo].view.Update(msg)
+	view := t.repos[repo].view
+	_, cmd := view.Update(msg)
+	if view.hidden && view.told != "" {
+		t.current().status, view.told = view.told+" in "+view.repo, ""
+	}
 	return wrapCmd(repo, cmd)
+}
+
+func (t *reposView) deliverToAll(msg tea.Msg) tea.Cmd {
+	var cmds []tea.Cmd
+	for i := range t.repos {
+		cmds = append(cmds, t.deliver(i, msg))
+	}
+	return tea.Batch(cmds...)
 }
 
 func (t *reposView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -137,11 +153,9 @@ func (t *reposView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			t.picker = nil
 		}
 		t.movePicker(0)
-		var cmds []tea.Cmd
-		for i := range t.repos {
-			cmds = append(cmds, t.deliver(i, msg))
-		}
-		return t, tea.Batch(cmds...)
+		return t, t.deliverToAll(msg)
+	case tea.NotificationSupportMsg:
+		return t, t.deliverToAll(msg)
 	case tea.KeyPressMsg:
 		if t.picker != nil {
 			return t, t.handlePickerKey(msg)
@@ -476,7 +490,8 @@ func (v *runsView) show() tea.Cmd {
 // requests.
 func deferWhileHidden(msg tea.Msg) bool {
 	switch msg.(type) {
-	case tea.WindowSizeMsg, runsMsg, olderRunsMsg, refreshTickMsg, downloadProgressMsg, downloadDoneMsg, logSavedMsg:
+	case tea.WindowSizeMsg, tea.NotificationSupportMsg, runsMsg, olderRunsMsg, markedRunMsg, refreshTickMsg,
+		downloadProgressMsg, downloadDoneMsg, logSavedMsg:
 		return false
 	}
 	return true

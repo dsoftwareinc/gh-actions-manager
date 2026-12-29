@@ -55,6 +55,12 @@ type runsView struct {
 	helpOffset    int    // the first line of the keys screen shown
 	status        string // a message for the user, shown in the footer until the next key
 
+	marks      map[int64]*mark // the runs to tell the user about, by ID (see notify.go)
+	markStatus string          // the status that marking a run left
+	told       string          // what the last message told about marked runs
+	canNotify  *bool           // whether the terminal shows notifications, nil until it says so
+	alerter    alerter
+
 	runs        []github.WorkflowRun
 	runsLoaded  bool
 	runsLoading bool
@@ -167,9 +173,8 @@ type listCursor struct {
 type (
 	runsMsg struct {
 		seq    int
-		runs   []github.WorkflowRun // all those to show
-		total  int                  // the runs there are
-		commit string               // the SHA the runs are for, if the filter has a commit or a pull request
+		list   runsList
+		commit string // the SHA the runs are for, if the filter has a commit or a pull request
 		err    error
 	}
 	jobsMsg struct {
@@ -206,6 +211,7 @@ type runsViewOptions struct {
 	hasToken    bool // requests carry a token, which some need even for a public repository
 	// recheck is the wait before asking for the runs once more, if they don't have the new attempt after a re-run.
 	recheck time.Duration
+	alerter alerter
 }
 
 func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
@@ -232,7 +238,9 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		downloadDir: opts.downloadDir,
 		hasToken:    opts.hasToken,
 		recheck:     opts.recheck,
+		alerter:     opts.alerter,
 
+		marks:         map[int64]*mark{},
 		failureCache:  map[int64]failureResult{},
 		deployments:   map[int64]deploymentsSnapshot{},
 		cancelAsked:   map[int64]int{},
@@ -292,8 +300,9 @@ func (v *runsView) loadRuns() tea.Cmd {
 		if hidden {
 			refresh = refreshHiddenRuns
 		}
-		runs, total, err := refresh(api, repo, resolved, limit, known)
-		return runsMsg{seq: seq, runs: printableRuns(runs), total: total, commit: resolved.Commit, err: err}
+		list, err := refresh(api, repo, resolved, limit, known)
+		list.runs = printableRuns(list.runs)
+		return runsMsg{seq: seq, list: list, commit: resolved.Commit, err: err}
 	}
 }
 
@@ -367,6 +376,7 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		v.deferred = append(v.deferred, msg)
 		return v, nil
 	}
+	v.told = ""
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		v.width, v.height = msg.Width, msg.Height
@@ -380,6 +390,11 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, v.handleWheel(msg)
 	case runsMsg:
 		return v, v.runsLoaded_(msg)
+	case markedRunMsg:
+		return v, v.markedRunLoaded(msg)
+	case tea.NotificationSupportMsg:
+		v.notificationSupport(msg)
+		return v, nil
 	case olderRunsMsg:
 		v.olderRunsLoaded(msg)
 		return v, nil
@@ -443,6 +458,8 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if !v.runsLoading && !v.olderLoading && v.hiddenTicks%hiddenRefresh == 0 {
 			cmd = v.loadRuns()
+		} else if v.hidden && !v.runsLoading {
+			cmd = v.askMarked(nil)
 		}
 		return v, tea.Batch(cmd, v.scheduleRefresh())
 	}
@@ -466,13 +483,14 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 	v.runsLoading = false
 	if msg.err != nil {
 		v.runsErr = msg.err
-		return nil
+		return v.askMarked(nil)
 	}
+	runs := msg.list.runs
 	v.commit = msg.commit
-	v.seen.add(msg.runs)
+	v.seen.add(runs)
 	selected, hadSelection := v.selectedRun()
-	v.countRuns(msg.runs, msg.total)
-	v.runs, v.runsLoaded, v.runsErr, v.refreshedAt = msg.runs, true, nil, v.now()
+	v.countRuns(runs, msg.list.total)
+	v.runs, v.runsLoaded, v.runsErr, v.refreshedAt = runs, true, nil, v.now()
 	v.runList.index = 0
 	if hadSelection {
 		for i, r := range v.runs {
@@ -483,12 +501,12 @@ func (v *runsView) runsLoaded_(msg runsMsg) tea.Cmd {
 	}
 	v.selectStartedRun()
 	v.clampRuns()
-	recheck := v.rerunReloaded(true, false)
+	cmd := tea.Batch(v.rerunReloaded(true, false), v.checkMarks(runs[:msg.list.fresh]))
 	if v.hidden {
-		return recheck
+		return cmd
 	}
 	v.runsWanted = len(v.runs)
-	return tea.Batch(recheck, v.followRuns(), v.loadOlderRuns())
+	return tea.Batch(cmd, v.followRuns(), v.loadOlderRuns())
 }
 
 // followRuns shows the jobs of the selected run once the runs have loaded, reloading them if they may have changed.
@@ -821,6 +839,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.copyRunURL()
 	case "Y":
 		return v.copyStep()
+	case "m":
+		return v.toggleMark()
 	case "{":
 		return v.moveAttempt(-1)
 	case "}":

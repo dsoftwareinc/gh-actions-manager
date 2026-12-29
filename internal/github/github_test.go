@@ -288,6 +288,23 @@ func TestRESTListRunsOfACommit(t *testing.T) {
 	}
 }
 
+func TestRESTGetRun(t *testing.T) {
+	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/owner/repo/actions/runs/42" {
+			notFoundHandler(w, r)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"id": 42, "status": "completed", "conclusion": "failure"})
+	})
+	run, err := a.GetRun("owner/repo", 42)
+	if run.ID != 42 || run.Status != "completed" || run.Conclusion != "failure" || err != nil {
+		t.Errorf("run %+v, %v", run, err)
+	}
+	if _, err := a.GetRun("owner/repo", 43); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown run: %v", err)
+	}
+}
+
 func TestRESTPullRequestHead(t *testing.T) {
 	a := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/owner/repo/pulls/15" {

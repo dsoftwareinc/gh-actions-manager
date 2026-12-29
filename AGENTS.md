@@ -93,6 +93,9 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
   - `runpages.go`: older runs load near the end of the list, as a run's jobs do. A refresh asks for the newest runs and
     joins those known to them by ID, never over a gap, reading on as far as the last one that hadn't completed. With a
     status in the filter it asks for all of them again, as runs leave such a list.
+  - `notify.go`: `m` marks a run, by ID. Each refresh compares the marked runs with their marks, and asks for those it
+    didn't bring (`GetRun`), also in a hidden view. Bubble Tea sends the notifications: a command's message that is for
+    the program itself has to be listed in `isForProgram` (`repos.go`), or it never gets there from a `reposView`.
   - `commitfilter.go`: `runsView.filter` keeps the commit or the pull request as typed, and `resolveFilter` finds the
     full SHA that GitHub needs, in the command that asks for the runs. `runsView.commit` is the last one found.
   - `attempts.go`: `{` and `}` show the earlier attempts of a run. `runsView.attempt` is the one shown, 0 for the

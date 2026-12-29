@@ -27,6 +27,7 @@ Free and open source (BSD 3-Clause). Actions Manager, in your terminal and in yo
 - [Download artifacts](#download-artifacts), unzipped.
 - [Run a workflow by hand](#run-a-workflow-by-hand), with a form for its inputs.
 - [Approve deployments](#approve-deployments) that wait for a review.
+- [Be told when a run finishes](#be-told-when-a-run-finishes), with a desktop notification.
 - [Open it in Neovim](#in-neovim), in a float over your code.
 
 And on the side, for the workflow files themselves: [update outdated actions](#update-actions), and
@@ -195,6 +196,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 | `x`                         | Cancel the run, or force it to stop                                    |
 | `r`                         | Choose the repository, when there are several; `/` there searches them |
 | `<` `>`                     | Previous, next repository, when there are several                      |
+| `m`                         | Tell me when the run finishes: a notification, or the bell             |
 | `z`                         | Zoom the pane in and out                                               |
 | `R`                         | Refresh now                                                            |
 | `?`                         | Show the keys                                                          |
@@ -267,6 +269,16 @@ row reads those of 20 more.
 `a` approves or rejects the deployments a run waits for, with an optional comment.
 
 ![Approving a deployment to production](docs/approve.gif)
+
+#### Be told when a run finishes
+
+`m` marks the selected run with a `◆`. When it completes or waits for an approval, a desktop notification says so,
+unless you are looking at the terminal: then the footer does. The view has to stay open, but it can show another
+repository or filter. `m` again removes the mark.
+
+The notification comes from the terminal, also over SSH: kitty, Ghostty, WezTerm, foot, iTerm2, Windows Terminal, and
+GNOME Terminal and others based on VTE have them, though some need them turned on. Any other terminal rings its bell.
+tmux needs `set -g allow-passthrough on`. In Neovim only the bell rings, once `:set belloff=` allows it.
 
 #### Re-run or cancel a run
 

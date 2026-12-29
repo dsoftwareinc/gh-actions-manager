@@ -235,6 +235,7 @@ func (v *runsView) View() tea.View {
 	view := tea.NewView(v.render())
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeCellMotion // text is selected with shift+drag, or option+drag on macOS
+	view.ReportFocus = true                  // notifications only show without it
 	view.WindowTitle = "Actions · " + v.repo
 	return view
 }
@@ -375,6 +376,9 @@ func (v *runsView) hints() []string {
 			"y copy URL", "t time", "w wrap", "z zoom"}
 	}
 	if run, ok := v.selectedRun(); ok && !v.help {
+		if v.focus == paneRuns && run.Status != "completed" {
+			hints = slices.Insert(hints, slices.Index(hints, panes)+1, "m tell me")
+		}
 		if v.focus == paneRuns || v.focus == paneJobs {
 			if failed(run.Conclusion) {
 				hints = slices.Insert(hints, slices.Index(hints, panes)+1, "F failures")
@@ -480,6 +484,9 @@ func (v *runsView) runLines(r rect) []string {
 		if i == v.runList.index {
 			marker = v.marker(paneRuns)
 			title = styleBold.Render(title)
+		}
+		if v.marks[run.ID] != nil { // in sight at the end of a title that is cut
+			title = ansi.Truncate(title, max(0, r.w-2-5), "…") + styleAccent.Render(" ◆")
 		}
 		number := fmt.Sprintf("#%d", run.RunNumber)
 		if run.RunAttempt > 1 {

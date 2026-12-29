@@ -78,14 +78,22 @@ func appendRuns(runs, more []github.WorkflowRun) []github.WorkflowRun {
 	return runs
 }
 
+// runsList is an answer to a refresh: the runs to show, of which the first fresh are as they are now, and how many
+// there are.
+type runsList struct {
+	runs  []github.WorkflowRun
+	fresh int
+	total int
+}
+
 // refreshRuns returns the runs to show in place of known: the newest limit, and the older ones known, up to date if
-// they hadn't completed. When too many started since to reach those known, it leaves them out. total is how many there
-// are. With a status in the filter it returns no more than limit, as those known may not have that status anymore.
+// they hadn't completed. When too many started since to reach those known, it leaves them out. With a status in the
+// filter it returns no more than limit, as those known may not have that status anymore.
 func refreshRuns(api github.API, repo string, filter github.RunFilter, limit int, known []github.WorkflowRun) (
-	runs []github.WorkflowRun, total int, err error) {
-	runs, total, err = api.ListRuns(repo, filter, limit)
+	runsList, error) {
+	runs, total, err := api.ListRuns(repo, filter, limit)
 	if err != nil || filter.Status != "" || len(runs) < limit {
-		return runs, total, err
+		return runsList{runs, len(runs), total}, err
 	}
 	unfinished := -1 // the last run known that could have changed
 	for i, r := range known {
@@ -93,23 +101,20 @@ func refreshRuns(api github.API, repo string, filter github.RunFilter, limit int
 			unfinished = i
 		}
 	}
-	for first := limit/runsPerPage + 1; ; {
+	for page := limit/runsPerPage + 1; ; page++ {
 		joined, ok := joinRuns(runs, known)
-		if ok && lastKnown(runs, known) >= unfinished {
-			return joined, total, nil
-		}
-		page := first
-		first++
-		if !ok && page > limit/runsPerPage+maxPages || limitedByGitHub(filter) && page > maxFilteredRuns/runsPerPage {
-			return joined, total, nil
+		if ok && lastKnown(runs, known) >= unfinished ||
+			!ok && page > limit/runsPerPage+maxPages ||
+			limitedByGitHub(filter) && page > maxFilteredRuns/runsPerPage {
+			return runsList{joined, len(runs), total}, nil
 		}
 		more, n, err := api.ListRunsPage(repo, filter, page)
 		if err != nil {
-			return nil, 0, err
+			return runsList{}, err
 		}
 		runs, total = appendRuns(runs, more), n
 		if len(more) < runsPerPage { // GitHub has no more: those known that it didn't give are gone
-			return runs, total, nil
+			return runsList{runs, len(runs), total}, nil
 		}
 	}
 }
@@ -117,15 +122,16 @@ func refreshRuns(api github.API, repo string, filter github.RunFilter, limit int
 // refreshHiddenRuns returns the runs a hidden repository keeps, for its icon and until it is shown again: the newest,
 // from a single request, and those known if there is none in between.
 func refreshHiddenRuns(api github.API, repo string, filter github.RunFilter, limit int, known []github.WorkflowRun) (
-	runs []github.WorkflowRun, total int, err error) {
+	runsList, error) {
 	limit = min(limit, maxHiddenRuns)
-	runs, total, err = api.ListRuns(repo, filter, limit)
+	runs, total, err := api.ListRuns(repo, filter, limit)
+	list := runsList{runs, len(runs), total}
 	if err != nil || filter.Status != "" || len(runs) < limit {
-		return runs, total, err
+		return list, err
 	}
-	size := max(limit, len(known))
-	runs, _ = joinRuns(runs, known)
-	return runs[:min(len(runs), size)], total, nil
+	list.runs, _ = joinRuns(runs, known)
+	list.runs = list.runs[:min(len(list.runs), max(limit, len(known)))]
+	return list, nil
 }
 
 // countRuns sets how many runs there are when runs replace those shown. If all had loaded, they still have.

@@ -58,6 +58,7 @@ type API interface {
 	// ListRunsPage returns a page of 100 of those runs, from page 1, and how many there are. With a filter other than
 	// a workflow, GitHub gives the first 1,000 only, whatever the total.
 	ListRunsPage(repo string, filter RunFilter, page int) (runs []WorkflowRun, total int, err error)
+	GetRun(repo string, runID int64) (WorkflowRun, error)
 	// ListJobs returns a page of the jobs of the latest attempt of a workflow run, from page 1, and the number of
 	// jobs the attempt has.
 	ListJobs(repo string, runID int64, page int) (jobs []Job, total int, err error)
@@ -398,6 +399,12 @@ func (r *restAPI) listRuns(repo string, filter RunFilter, perPage, page int) ([]
 		return nil, 0, wrapNotFound(err, http.StatusNotFound)
 	}
 	return resp.WorkflowRuns, resp.TotalCount, nil
+}
+
+func (r *restAPI) GetRun(repo string, runID int64) (WorkflowRun, error) {
+	var run WorkflowRun
+	err := r.client.Do(http.MethodGet, fmt.Sprintf("%s/actions/runs/%d", repoPath(repo), runID), nil, &run)
+	return run, wrapNotFound(err, http.StatusNotFound)
 }
 
 func (r *restAPI) ListJobs(repo string, runID int64, page int) ([]Job, int, error) {

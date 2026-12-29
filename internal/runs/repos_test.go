@@ -611,6 +611,15 @@ func TestWrapCmdPassesTheClipboardCommandThrough(t *testing.T) {
 	}
 }
 
+func TestWrapCmdPassesTheProgramsMessagesThrough(t *testing.T) {
+	for _, cmd := range []tea.Cmd{tea.SendNotification(tea.Notification{Title: "x"}), tea.RequestNotificationSupport,
+		tea.Raw("\a")} {
+		if got, want := fmt.Sprintf("%#v", wrapCmd(1, cmd)()), fmt.Sprintf("%#v", cmd()); got != want {
+			t.Errorf("wrapCmd returned %s, want %s", got, want)
+		}
+	}
+}
+
 func TestReposRefresh(t *testing.T) {
 	fake := newReposAPI()
 	tr := newTestRepos(t, fake, runsViewOptions{}, 140, 30, "o/a", "o/b", "o/c")

@@ -34,6 +34,7 @@ type Fake struct {
 	calls   map[string]int                  // method name -> number of calls
 	Puts    []FilePut
 
+	OtherRuns map[int64]github.WorkflowRun // what GetRun also finds, by ID
 	// RunsTotal is the number of runs GitHub says a repository has, if it isn't that of its Runs.
 	RunsTotal map[string]int
 
@@ -112,6 +113,7 @@ func NewFake() *Fake {
 
 		PullRequests: map[int]string{},
 		RunsTotal:    map[string]int{},
+		OtherRuns:    map[int64]github.WorkflowRun{},
 
 		AttemptJobs: map[Attempt][]github.Job{},
 
@@ -289,6 +291,23 @@ func (f *Fake) runs(repo string, filter github.RunFilter, from, to int) ([]githu
 		total = n
 	}
 	return runs[min(from, len(runs)):min(to, len(runs))], total, nil
+}
+
+func (f *Fake) GetRun(repo string, runID int64) (github.WorkflowRun, error) {
+	if err := f.record("GetRun"); err != nil {
+		return github.WorkflowRun{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.Runs[repo] {
+		if r.ID == runID {
+			return r, nil
+		}
+	}
+	if r, ok := f.OtherRuns[runID]; ok {
+		return r, nil
+	}
+	return github.WorkflowRun{}, fmt.Errorf("run %d: %w", runID, github.ErrNotFound)
 }
 
 // RunPages returns the page of each ListRunsPage call.
