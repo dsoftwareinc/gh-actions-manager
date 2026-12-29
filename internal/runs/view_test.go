@@ -637,7 +637,7 @@ func TestRunsViewWheel(t *testing.T) {
 }
 
 func TestRunsViewKeysMentionTheMouse(t *testing.T) {
-	tv := newTestView(t, newTestRunsAPI(), 140, 40)
+	tv := newTestView(t, newTestRunsAPI(), 140, 42)
 	tv.press("?")
 	screen := tv.screen()
 	for _, want := range []string{"click ▸ ▾", "show, hide a job's steps", "shift+drag",

@@ -325,6 +325,9 @@ func (v *runsView) renderFooter() string {
 	if v.approval != nil {
 		return v.renderApproval()
 	}
+	if v.cancelling != nil {
+		return v.renderCancelQuestion()
+	}
 	if v.quitQuestionShows() {
 		return fit(" "+v.quitQuestion(), v.width)
 	}
@@ -365,8 +368,13 @@ func (v *runsView) hints() []string {
 			"w wrap", "z zoom"}
 	}
 	if run, ok := v.selectedRun(); ok && !v.help {
-		if failed(run.Conclusion) && (v.focus == paneRuns || v.focus == paneJobs) {
-			hints = slices.Insert(hints, 2, "ctrl+r re-run")
+		if v.focus == paneRuns || v.focus == paneJobs {
+			switch {
+			case failed(run.Conclusion):
+				hints = slices.Insert(hints, 2, "ctrl+r re-run")
+			case run.Status != "completed":
+				hints = slices.Insert(hints, 2, "x cancel")
+			}
 		}
 		if run.Status == "waiting" && v.focus != paneLog {
 			hints = slices.Insert(hints, 2, "a approve")

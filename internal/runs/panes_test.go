@@ -134,4 +134,17 @@ func TestHintsOfTheRun(t *testing.T) {
 	if strings.Contains(footer(tv), rerun) {
 		t.Errorf("successful run: footer %q", footer(tv))
 	}
+
+	const cancel = "x cancel"
+	tv = newTestView(t, newTestRunsAPI(), 200, 30)
+	if strings.Contains(footer(tv), cancel) {
+		t.Errorf("completed run: footer %q", footer(tv))
+	}
+	tv.press("down") // to the run in progress
+	for key, want := range map[string]bool{"1": true, "2": true, "3": false} {
+		tv.press(key)
+		if got := strings.Contains(footer(tv), cancel); got != want {
+			t.Errorf("run in progress, pane %s: footer %q", key, footer(tv))
+		}
+	}
 }

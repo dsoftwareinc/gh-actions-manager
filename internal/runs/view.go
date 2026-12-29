@@ -106,6 +106,9 @@ type runsView struct {
 	deployments map[int64]deploymentsSnapshot // run ID -> what it waits for
 	approval    *approval                     // the prompt that has the keyboard, nil if none
 
+	cancelling  *cancelQuestion // the question that has the keyboard, nil if none
+	cancelAsked map[int64]int   // run ID -> its attempt that GitHub agreed to cancel
+
 	window        window            // the window over the panes, which has the keyboard, nil if none
 	startedRun    int64             // the run just started by hand, to select when it appears, 0 if none
 	startedStatus string            // what the footer said about it, until the runs have reloaded
@@ -214,6 +217,7 @@ func newRunsView(api github.API, repo string, opts runsViewOptions) *runsView {
 		recheck:     opts.recheck,
 
 		deployments:   map[int64]deploymentsSnapshot{},
+		cancelAsked:   map[int64]int{},
 		workflowNames: map[string]string{},
 		search:        search,
 	}
@@ -374,6 +378,8 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return v, v.dispatched(msg)
 	case rerunMsg:
 		return v, v.rerunDone(msg)
+	case cancelledMsg:
+		return v, v.cancelDone(msg)
 	case recheckMsg:
 		return v, v.loadRuns()
 	case fileMsg:
@@ -682,6 +688,9 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.window != nil {
 		return v.window.handleKey(msg)
 	}
+	if v.cancelling != nil {
+		return v.handleCancelKey(key)
+	}
 	if key == "ctrl+c" {
 		return tea.Quit
 	}
@@ -740,6 +749,8 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.startApproval()
 	case "ctrl+r":
 		return v.openRerun()
+	case "x":
+		return v.askToCancel()
 	}
 	switch v.focus {
 	case paneRuns:
@@ -754,7 +765,7 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // handleClick focuses the pane clicked, and selects the run, job or step clicked, as the keys would. A click closes
-// the keys, and is ignored while an input has the keyboard.
+// the keys or the question to cancel a run, and is ignored while an input has the keyboard.
 func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 	if m.Button != tea.MouseLeft {
 		return nil
@@ -762,6 +773,9 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 	v.status, v.quitAsked = "", false
 	switch {
 	case v.searching || v.approval != nil || v.window != nil:
+		return nil
+	case v.cancelling != nil:
+		v.cancelling = nil
 		return nil
 	case v.help:
 		v.help = false
