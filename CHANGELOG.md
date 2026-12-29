@@ -14,6 +14,8 @@
 - `m` in the `runs` view marks a run, and a desktop notification says when it finishes or waits for approval
 - `All repositories`, in the list that `r` opens in the `runs` view, shows the runs that failed, go on or wait in every
   repository of the folder
+- `a` in the `runs` view opens a window to approve or reject deployments, in place of a prompt in the footer. It stays
+  open, with the comment typed, when GitHub refuses the review
 - `update-actions` also checks the repository's own composite actions: those its workflows use, and the one at its root.
   `--update` may now change files outside `.github/workflows`
 - `update-actions --all-actions` checks every composite action in the repository, also those its workflows don't use

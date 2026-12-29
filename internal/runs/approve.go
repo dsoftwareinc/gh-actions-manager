@@ -7,9 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
@@ -20,12 +18,17 @@ type deploymentsSnapshot struct {
 	err     error
 }
 
-// approval is the prompt to approve or reject the deployments a run waits for.
-type approval struct {
+// approvalWindow approves or rejects the deployments a run waits for, with a comment.
+type approvalWindow struct {
+	v       *runsView
 	run     github.WorkflowRun
 	mine    []github.PendingDeployment // those the user may review
 	others  []github.PendingDeployment
-	comment textinput.Model
+	fields  form
+	comment *formField
+
+	sending string // the state sent to GitHub, "" while none is
+	problem string // GitHub's answer when it refused
 }
 
 type (
@@ -34,10 +37,9 @@ type (
 		deploymentsSnapshot
 	}
 	reviewedMsg struct {
-		run          github.WorkflowRun
-		environments string
-		state        string
-		err          error
+		window *approvalWindow
+		state  string
+		err    error
 	}
 )
 
@@ -79,8 +81,8 @@ func environmentNames(deployments []github.PendingDeployment) string {
 // runName is how messages name a run: CI #123.
 func runName(run github.WorkflowRun) string { return fmt.Sprintf("%s #%d", run.Name, run.RunNumber) }
 
-// startApproval opens the prompt for the selected run, or says why there is nothing to approve.
-func (v *runsView) startApproval() tea.Cmd {
+// openApproval opens the window for the selected run, or says why there is nothing to approve.
+func (v *runsView) openApproval() tea.Cmd {
 	run, ok := v.selectedRun()
 	if !ok {
 		return nil
@@ -100,20 +102,22 @@ func (v *runsView) startApproval() tea.Cmd {
 		v.status = runName(run) + " isn't waiting for approval"
 		return nil
 	}
-	a := &approval{run: run, comment: newTextInput("")}
+	w := &approvalWindow{v: v, run: run, comment: newTextField("comment", "", nil)}
 	for _, d := range known.pending {
 		if d.CurrentUserCanApprove {
-			a.mine = append(a.mine, d)
+			w.mine = append(w.mine, d)
 		} else {
-			a.others = append(a.others, d)
+			w.others = append(w.others, d)
 		}
 	}
-	if len(a.mine) == 0 {
-		v.status = whoCanApprove(a.others)
+	if len(w.mine) == 0 {
+		v.status = whoCanApprove(w.others)
 		return nil
 	}
-	v.approval = a
-	return a.comment.Focus()
+	w.comment.input.Placeholder = "optional"
+	w.fields.fields = []*formField{w.comment}
+	v.window = w
+	return w.fields.focus(0)
 }
 
 func whoCanApprove(deployments []github.PendingDeployment) string {
@@ -135,88 +139,99 @@ func whoCanApprove(deployments []github.PendingDeployment) string {
 	return "Only " + strings.Join(names, ", ") + " can approve " + environmentNames(deployments)
 }
 
-func (v *runsView) handleApprovalKey(msg tea.KeyPressMsg) tea.Cmd {
-	switch msg.String() {
-	case "esc", "ctrl+c":
-		v.approval = nil
-		return nil
-	case "enter":
-		return v.review(github.StateApproved)
-	case "ctrl+r":
-		return v.review(github.StateRejected)
-	}
-	var cmd tea.Cmd
-	v.approval.comment, cmd = v.approval.comment.Update(msg)
-	return cmd
+func (w *approvalWindow) title() string { return "Approve " + runName(w.run) }
+
+func (w *approvalWindow) form() *form { return &w.fields }
+
+func (w *approvalWindow) keys() []string {
+	return []string{"enter approve", "ctrl+r reject", "esc cancel"}
 }
 
-func (v *runsView) review(state string) tea.Cmd {
-	a := v.approval
-	v.approval = nil
-	review := github.DeploymentReview{State: state, Comment: a.comment.Value()}
-	for _, d := range a.mine {
+func (w *approvalWindow) notice() string {
+	switch {
+	case w.sending != "":
+		verb := map[string]string{github.StateApproved: "Approving ", github.StateRejected: "Rejecting "}[w.sending]
+		return styleFaint.Render(verb + environmentNames(w.mine) + "…")
+	case w.problem != "":
+		return styleRed.Render(w.problem)
+	}
+	mine := make([]string, len(w.mine))
+	for i, d := range w.mine {
+		mine[i] = d.Environment.Name
+		if left := waitTimerLeft(d, w.v.now()); left != "" {
+			mine[i] += " (" + left + " wait timer left)"
+		}
+	}
+	deployments := "deployment"
+	if len(mine) > 1 {
+		deployments = "deployments"
+	}
+	text := "Approves or rejects the " + deployments + " to " + strings.Join(mine, ", ") + "."
+	if len(w.others) > 0 {
+		text += " Others review " + environmentNames(w.others) + "."
+	}
+	return text
+}
+
+func (w *approvalWindow) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	key := msg.String()
+	switch {
+	case w.sending != "":
+		if key == "ctrl+c" {
+			return tea.Quit
+		}
+		return nil
+	case key == "esc" || key == "ctrl+c":
+		w.v.window = nil
+		return nil
+	case key == "enter":
+		return w.review(github.StateApproved)
+	case key == "ctrl+r":
+		return w.review(github.StateRejected)
+	}
+	return w.fields.handleKey(msg)
+}
+
+func (w *approvalWindow) update(msg tea.Msg) tea.Cmd {
+	if w.sending != "" {
+		return nil
+	}
+	return w.fields.update(msg)
+}
+
+// review sends GitHub the answer to the user's deployments.
+func (w *approvalWindow) review(state string) tea.Cmd {
+	w.sending, w.problem = state, ""
+	review := github.DeploymentReview{State: state, Comment: w.comment.value()}
+	for _, d := range w.mine {
 		review.EnvironmentIDs = append(review.EnvironmentIDs, d.Environment.ID)
 	}
-	names := environmentNames(a.mine)
-	v.status = map[string]string{github.StateApproved: "Approving ", github.StateRejected: "Rejecting "}[state] +
-		names + " for " + runName(a.run) + "…"
-	api, repo := v.api, v.repo
+	api, repo, run := w.v.api, w.v.repo, w.run
 	return func() tea.Msg {
-		err := api.ReviewDeployments(repo, a.run.ID, review)
-		return reviewedMsg{run: a.run, environments: names, state: state, err: err}
+		return reviewedMsg{window: w, state: state, err: api.ReviewDeployments(repo, run.ID, review)}
 	}
 }
 
 func (v *runsView) reviewed(msg reviewedMsg) tea.Cmd {
+	w := msg.window
+	w.sending = ""
+	environments := environmentNames(w.mine)
 	if msg.err != nil {
 		verb := map[string]string{github.StateApproved: "approve", github.StateRejected: "reject"}[msg.state]
-		v.status = fmt.Sprintf("Can't %s %s: %s", verb, msg.environments, github.ErrorMessage(msg.err))
+		w.problem = fmt.Sprintf("Can't %s %s: %s", verb, environments, github.ErrorMessage(msg.err))
 		if s := github.ErrorStatus(msg.err); s == http.StatusForbidden || s == http.StatusNotFound {
-			v.status += " (you must be a required reviewer, and the token needs access: the repo scope for a " +
+			w.problem += " (you must be a required reviewer, and the token needs access: the repo scope for a " +
 				"classic token)"
 		}
 		return nil
 	}
+	if v.window == window(w) {
+		v.window = nil
+	}
 	v.status = map[string]string{github.StateApproved: "Approved ", github.StateRejected: "Rejected "}[msg.state] +
-		msg.environments + " for " + runName(msg.run)
-	delete(v.deployments, msg.run.ID)
-	return v.reloadRun(msg.run)
-}
-
-// minCommentWidth is the room the prompt keeps for the comment, giving up parts of its text for it.
-const minCommentWidth = 10
-
-// renderApproval renders the prompt in the footer. In a narrow window it shortens its question, then its keys.
-func (v *runsView) renderApproval() string {
-	a := v.approval
-	var mine []string
-	for _, d := range a.mine {
-		name := d.Environment.Name
-		if left := waitTimerLeft(d, v.now()); left != "" {
-			name += ", " + left + " wait timer left"
-		}
-		mine = append(mine, name)
-	}
-	names := strings.Join(mine, ", ")
-	full := "Approve " + names + " for " + runName(a.run) + "?"
-	withOthers := full
-	if len(a.others) > 0 {
-		withOthers += " (" + environmentNames(a.others) + ": not yours)"
-	}
-	keys := "enter approve · ctrl+r reject · esc cancel"
-	short := "enter · ctrl+r reject · esc"
-	for _, parts := range [][2]string{
-		{" " + withOthers + " comment: ", keys}, {" " + full + " comment: ", keys}, {" " + full + " ", short},
-		{" Approve " + names + "? ", short}, {" Approve? ", short}, {" Approve? ", "enter · esc"},
-	} {
-		room := v.width - ansi.StringWidth(parts[0]) - ansi.StringWidth(parts[1]) - 3 // " · "
-		if room <= minCommentWidth {
-			continue
-		}
-		setInputWidth(&a.comment, room-1) // the cursor takes a cell after the text
-		return fit(styleAccent.Render(parts[0])+a.comment.View()+styleFaint.Render(" · "+parts[1]), v.width)
-	}
-	return fit(" Approve? enter · esc", v.width)
+		environments + " for " + runName(w.run)
+	delete(v.deployments, w.run.ID)
+	return v.reloadRun(w.run)
 }
 
 // waitTimerLeft returns how long an environment's wait timer still runs, in minutes, "" if it doesn't.

@@ -88,8 +88,8 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     `savelog.go`: `s` downloads the log again, as `parseJobLog` cuts long lines and steps, into a hidden folder until it
     is complete; `downloads` holds the unfinished ones, next to the artifacts'.
   - `window.go`, `form.go`: a window over the panes, and the form of text, list and checkbox fields in it. `filter.go`
-    (`/`), `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs) and `rerun.go` (`ctrl+r`) are such
-    windows. A response names its window, and is dropped once that has closed.
+    (`/`), `dispatch.go` (`d`, with `dispatchfile.go` to parse the trigger's inputs), `rerun.go` (`ctrl+r`)
+    and `approve.go` (`a`) are such windows. A response names its window, and is dropped once that has closed.
   - `runpages.go`: older runs load near the end of the list, as a run's jobs do. A refresh asks for the newest runs and
     joins those known to them by ID, never over a gap, reading on as far as the last one that hadn't completed. With a
     status in the filter it asks for all of them again, as runs leave such a list.
@@ -103,7 +103,7 @@ flags, and never imports another feature: what features share goes in `cmdutil` 
     approving act on the run, whichever attempt shows.
   - `jobnames.go`: every attempt of a run gives its jobs new IDs, so the job selected and those expanded are found again
     by name, also when GitHub lists them later.
-  - `approve.go`: the prompt to review a waiting run's deployments. `cancel.go`: the question before a run is cancelled,
+  - `approve.go`: the window to review a waiting run's deployments. `cancel.go`: the question before a run is cancelled,
     or forced to stop when it didn't once asked. `artifacts.go`, `download.go`: the artifacts pane, and downloads, a
     chunk per `tea.Cmd`, into a hidden folder that gets its name at the end. `Run` calls `downloads.stop` when the
     program ends, to remove what is unfinished.

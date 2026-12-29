@@ -157,7 +157,7 @@ gh actions-manager --repo OWNER/REPO runs --status failure
 - A failed run opens on its first failed job, scrolled to its first error.
 - The view refreshes every 30 seconds (`--interval`). GitHub only provides the log of a job once it has completed:
   until then, its steps and their status are shown.
-- A run that waits for approval shows the environments it waits for. `a` opens a prompt with room for a comment:
+- A run that waits for approval shows the environments it waits for. `a` opens a window with room for a comment:
   `enter` approves the deployments, `ctrl+r` rejects them. You must be a required reviewer of the environment.
 - `d` in the runs pane starts a workflow that has a `workflow_dispatch` trigger, on a branch or tag, with a form for its
   inputs. The new run is selected when it appears.
@@ -278,7 +278,7 @@ row reads those of 20 more.
 
 #### Approve deployments
 
-`a` approves or rejects the deployments a run waits for, with an optional comment.
+`a` opens a window to approve or reject the deployments a run waits for, with an optional comment.
 
 ![Approving a deployment to production](docs/approve.gif)
 

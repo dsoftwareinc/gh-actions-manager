@@ -126,7 +126,6 @@ type runsView struct {
 	quitAsked    bool // q was pressed while artifacts were being downloaded
 
 	deployments map[int64]deploymentsSnapshot // run ID -> what it waits for
-	approval    *approval                     // the prompt that has the keyboard, nil if none
 
 	cancelling  *cancelQuestion // the question that has the keyboard, nil if none
 	cancelAsked map[int64]int   // run ID -> its attempt that GitHub agreed to cancel
@@ -468,8 +467,6 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch {
 	case v.searching:
 		v.search, cmd = v.search.Update(msg)
-	case v.approval != nil:
-		v.approval.comment, cmd = v.approval.comment.Update(msg)
 	case v.window != nil:
 		cmd = v.window.update(msg)
 	}
@@ -784,9 +781,6 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if v.searching {
 		return v.handleSearchKey(msg)
 	}
-	if v.approval != nil {
-		return v.handleApprovalKey(msg)
-	}
 	if v.window != nil {
 		return v.window.handleKey(msg)
 	}
@@ -863,7 +857,7 @@ func (v *runsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "}":
 		return v.moveAttempt(1)
 	case "a":
-		return v.startApproval()
+		return v.openApproval()
 	case "ctrl+r":
 		return v.openRerun()
 	case "x":
@@ -889,7 +883,7 @@ func (v *runsView) handleClick(m tea.Mouse) tea.Cmd {
 	}
 	v.status, v.quitAsked = "", false
 	switch {
-	case v.searching || v.approval != nil || v.window != nil:
+	case v.searching || v.window != nil:
 		return nil
 	case v.cancelling != nil:
 		v.cancelling = nil

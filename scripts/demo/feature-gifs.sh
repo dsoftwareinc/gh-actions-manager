@@ -164,7 +164,7 @@ record_dispatch() {
 record_approve() {
 	open_shop
 	cap 170
-	press 90 a
+	press 130 a
 	type_text 'Ship it'
 	cap 60
 	key Enter

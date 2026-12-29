@@ -329,9 +329,6 @@ func (v *runsView) renderFooter() string {
 	if v.searching {
 		return fit(v.search.View(), v.width)
 	}
-	if v.approval != nil {
-		return v.renderApproval()
-	}
 	if v.cancelling != nil {
 		return v.renderCancelQuestion()
 	}

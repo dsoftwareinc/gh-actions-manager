@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
 
@@ -36,6 +37,15 @@ func newWaitingAPI() *githubtest.Fake {
 	fake.Deployments[1] = []github.PendingDeployment{
 		environment(100, "production", true), environment(200, "staging", true)}
 	return fake
+}
+
+func approvalWin(t *testing.T, tv *testView) *approvalWindow {
+	t.Helper()
+	w, ok := tv.window.(*approvalWindow)
+	if !ok {
+		t.Fatalf("window %v, footer %q", tv.window, footer(tv))
+	}
+	return w
 }
 
 func footer(tv *testView) string { return strings.TrimSpace(ansi.Strip(tv.renderFooter())) }
@@ -72,11 +82,16 @@ func TestApprove(t *testing.T) {
 			fake := newWaitingAPI()
 			tv := newTestView(t, fake, 160, 30)
 			tv.press("3", "a")
-			if got := footer(tv); !strings.Contains(got, "Approve production, staging for CI #12? comment:") ||
-				!strings.Contains(got, "enter approve · ctrl+r reject · esc cancel") {
-				t.Fatalf("prompt: %q", got)
-			}
+			approvalWin(t, tv)
 			tv.typeText("ok q1")
+			screen := words(tv.screen())
+			for _, want := range []string{"Approve CI #12", "comment ok q1",
+				"Approves or rejects the deployments to production, staging.",
+				"enter approve · ctrl+r reject · esc cancel"} {
+				if !strings.Contains(screen, want) {
+					t.Errorf("screen lacks %q:\n%s", want, tv.screen())
+				}
+			}
 			if len(fake.Reviews) != 0 || tv.focus != paneLog || tv.quit {
 				t.Fatalf("typing acted on the view: %v, focus %d", fake.Reviews, tv.focus)
 			}
@@ -89,8 +104,8 @@ func TestApprove(t *testing.T) {
 			if r.RunID != 1 || len(r.EnvironmentIDs) != 2 || r.EnvironmentIDs[0] != 100 || r.State != tc.state || r.Comment != "ok q1" {
 				t.Errorf("review = %+v", r)
 			}
-			if footer(tv) != tc.status {
-				t.Errorf("status %q, want %q", footer(tv), tc.status)
+			if tv.window != nil || footer(tv) != tc.status {
+				t.Errorf("window %v, status %q, want %q", tv.window, footer(tv), tc.status)
 			}
 			if fake.CallCount("ListRuns") != listRuns+1 || fake.CallCount("ListJobs") != listJobs+1 {
 				t.Errorf("the runs and jobs should reload once: %d, %d", fake.CallCount("ListRuns")-listRuns,
@@ -105,8 +120,8 @@ func TestApproveCancel(t *testing.T) {
 	for _, key := range []string{"esc", "ctrl+c"} {
 		tv := newTestView(t, fake, 160, 30)
 		tv.press("a", key)
-		if tv.approval != nil || tv.quit || len(fake.Reviews) != 0 {
-			t.Errorf("%s: prompt %v, quit %v, reviews %v", key, tv.approval, tv.quit, fake.Reviews)
+		if tv.window != nil || tv.quit || len(fake.Reviews) != 0 {
+			t.Errorf("%s: window %v, quit %v, reviews %v", key, tv.window, tv.quit, fake.Reviews)
 		}
 	}
 }
@@ -118,9 +133,11 @@ func TestApproveOnlyMine(t *testing.T) {
 	fake.Deployments[1][0].WaitTimerStartedAt = at("09:59:00") // the view's clock says 10:05
 	tv := newTestView(t, fake, 200, 30)
 	tv.press("a")
-	for _, want := range []string{"Approve production, 4m wait timer left for CI #12?", "staging: not yours"} {
-		if !strings.Contains(footer(tv), want) {
-			t.Errorf("prompt lacks %q: %q", want, footer(tv))
+	screen := words(ansi.Strip(drawWindow(tv.window, "", windowWidth, 20)))
+	for _, want := range []string{"Approves or rejects the deployment to production (4m wait timer left).",
+		"Others review staging."} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("screen lacks %q:\n%s", want, tv.screen())
 		}
 	}
 	tv.press("enter")
@@ -129,21 +146,52 @@ func TestApproveOnlyMine(t *testing.T) {
 	}
 }
 
-func TestApprovePromptFits(t *testing.T) {
-	for _, width := range []int{120, 80, 60, 40} {
-		tv := newTestView(t, newWaitingAPI(), width, 30)
+func TestApproveWindowFits(t *testing.T) {
+	for _, size := range [][2]int{{120, 30}, {80, 24}, {40, 30}, {60, 10}} {
+		tv := newTestView(t, newWaitingAPI(), size[0], size[1])
 		tv.press("a")
-		tv.typeText(strings.Repeat("a long comment ", 10))
-		tv.screen()
-		got := footer(tv)
-		for _, want := range []string{"Approve", "enter", "esc"} {
-			if !strings.Contains(got, want) {
-				t.Errorf("width %d: the prompt lacks %q: %q", width, want, got)
+		tv.typeText(strings.Repeat("a long comment ", 10) + "end")
+		screen := words(tv.screen())
+		for _, want := range []string{"comment", "end", "production, staging", "enter approve",
+			"ctrl+r reject", "esc cancel"} {
+			if !strings.Contains(screen, want) {
+				t.Errorf("%v: the window lacks %q:\n%s", size, want, tv.screen())
 			}
 		}
-		if width >= 80 && !strings.Contains(got, "ctrl+r reject") {
-			t.Errorf("width %d: %q", width, got)
-		}
+	}
+}
+
+func TestApprovePaste(t *testing.T) {
+	fake := newWaitingAPI()
+	tv := newTestView(t, fake, 160, 30)
+	tv.press("a")
+	tv.send(tea.PasteMsg{Content: "Ship it"})
+	tv.press("enter")
+	if len(fake.Reviews) != 1 || fake.Reviews[0].Comment != "Ship it" {
+		t.Errorf("reviews = %+v", fake.Reviews)
+	}
+}
+
+func TestApproveSendsOnce(t *testing.T) {
+	fake := newWaitingAPI()
+	tv := newTestView(t, fake, 160, 30)
+	tv.press("a")
+	w := approvalWin(t, tv)
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	_, cmd := tv.Update(enter)
+	if screen := words(tv.screen()); !strings.Contains(screen, "Approving production, staging…") {
+		t.Errorf("screen:\n%s", tv.screen())
+	}
+	if _, again := tv.Update(enter); again != nil {
+		t.Error("a second enter sent the review again")
+	}
+	tv.press("esc")
+	if tv.window != window(w) {
+		t.Error("esc closed the window before GitHub answered")
+	}
+	tv.run(cmd)
+	if tv.window != nil || len(fake.Reviews) != 1 {
+		t.Errorf("window %v, reviews %+v", tv.window, fake.Reviews)
 	}
 }
 
@@ -159,14 +207,20 @@ func TestApproveRefused(t *testing.T) {
 		fake := newWaitingAPI()
 		tv := newTestView(t, fake, 240, 30)
 		fake.Errs["ReviewDeployments"] = &api.HTTPError{StatusCode: tc.status, Message: "Comment is required"}
-		tv.press("a", "enter")
-		for _, want := range tc.want {
-			if !strings.Contains(footer(tv), want) {
-				t.Errorf("%d: status %q lacks %q", tc.status, footer(tv), want)
+		tv.press("a")
+		tv.typeText("ok")
+		tv.press("enter")
+		screen := words(tv.screen())
+		for _, want := range append(tc.want, "comment ok") { // it stays open, with what was typed
+			if !strings.Contains(screen, want) {
+				t.Errorf("%d: screen lacks %q:\n%s", tc.status, want, tv.screen())
 			}
 		}
-		if tv.approval != nil {
-			t.Error("the prompt should close")
+		delete(fake.Errs, "ReviewDeployments")
+		tv.typeText("ay")
+		tv.press("enter")
+		if tv.window != nil || len(fake.Reviews) == 0 || fake.Reviews[len(fake.Reviews)-1].Comment != "okay" {
+			t.Errorf("%d: window %v, reviews %+v", tc.status, tv.window, fake.Reviews)
 		}
 	}
 }
@@ -183,7 +237,7 @@ func TestNothingToApprove(t *testing.T) {
 		environment(100, "production", false, reviewer("User", "octocat"), reviewer("Team", "ops"))}
 	tv = newTestView(t, fake, 160, 30)
 	tv.press("a")
-	if got := footer(tv); got != "Only octocat, ops can approve production" || tv.approval != nil {
+	if got := footer(tv); got != "Only octocat, ops can approve production" || tv.window != nil {
 		t.Errorf("status %q", got)
 	}
 	fake.Deployments[1] = []github.PendingDeployment{environment(100, "production", false)} // a wait timer alone

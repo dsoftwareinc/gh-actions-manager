@@ -530,7 +530,7 @@ func (t *reposView) View() tea.View {
 
 // hasKeyboard reports whether keys go to an input, a window or a question, not to the panes.
 func (v *runsView) hasKeyboard() bool {
-	return v.searching || v.approval != nil || v.window != nil || v.cancelling != nil || v.help ||
+	return v.searching || v.window != nil || v.cancelling != nil || v.help ||
 		v.quitQuestionShows()
 }
 
