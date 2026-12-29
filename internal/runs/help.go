@@ -47,6 +47,7 @@ func (v *runsView) helpColumns() [2][]helpSection {
 			{"/, n N, esc", "search, next, previous match, clear"},
 			{"t", "show the time of each line"},
 			{"w", "wrap long lines"},
+			{"s", "save the job's log to a file (in the jobs too)"},
 		}},
 		{"Artifacts", [][2]string{
 			{"enter", "download and unzip into ./NAME"},

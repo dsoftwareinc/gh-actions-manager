@@ -403,6 +403,8 @@ func (v *runsView) handleFailuresKey(key string) tea.Cmd {
 		v.nextFailureMatch(1)
 	case "N":
 		v.nextFailureMatch(-1)
+	case "s":
+		return v.saveLog() // it says how to show the log
 	case "/":
 		return v.startSearch()
 	case "enter":

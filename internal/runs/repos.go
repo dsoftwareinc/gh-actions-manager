@@ -476,7 +476,7 @@ func (v *runsView) show() tea.Cmd {
 // requests.
 func deferWhileHidden(msg tea.Msg) bool {
 	switch msg.(type) {
-	case tea.WindowSizeMsg, runsMsg, refreshTickMsg, downloadProgressMsg, downloadDoneMsg:
+	case tea.WindowSizeMsg, runsMsg, refreshTickMsg, downloadProgressMsg, downloadDoneMsg, logSavedMsg:
 		return false
 	}
 	return true

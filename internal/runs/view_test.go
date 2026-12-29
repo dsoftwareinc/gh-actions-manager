@@ -71,6 +71,12 @@ func newTestView(t *testing.T, api *githubtest.Fake, width, height int) *testVie
 
 func newTestViewWith(t *testing.T, api *githubtest.Fake, opts runsViewOptions, width, height int) *testView {
 	t.Helper()
+	return newTestAPIView(t, api, opts, width, height)
+}
+
+// newTestAPIView takes any github.API, such as a Fake that a test changes.
+func newTestAPIView(t *testing.T, api github.API, opts runsViewOptions, width, height int) *testView {
+	t.Helper()
 	tv := &testView{t: t}
 	tv.runsView = newRunsView(api, "owner/repo", opts)
 	tv.now = func() time.Time { return at("10:05:00") }

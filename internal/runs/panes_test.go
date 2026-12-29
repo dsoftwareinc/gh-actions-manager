@@ -131,7 +131,7 @@ func TestHintsOfTheRun(t *testing.T) {
 		t.Errorf("run in progress: footer %q", footer(tv))
 	}
 
-	if tv.press("3"); !strings.Contains(footer(tv), "Y copy step") {
+	if tv.press("3"); !strings.Contains(footer(tv), "Y copy step · s save log") {
 		t.Errorf("log pane: footer %q", footer(tv))
 	}
 	const attempts = "{ } attempt"

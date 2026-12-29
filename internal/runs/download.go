@@ -18,16 +18,37 @@ import (
 	"github.com/dsoftwareinc/gh-actions-manager/v2/internal/github"
 )
 
-// downloads are the artifacts being downloaded. The view's update loop starts them and drops them when they end; once
-// the program has ended, stop removes what the remaining ones left on the disk.
-type downloads struct{ active map[int64]*download }
+// downloads are the artifacts and the logs being downloaded. The view's update loop starts them and drops them when
+// they end; once the program has ended, stop removes what the remaining ones left on the disk.
+type downloads struct {
+	active map[int64]*download // artifact ID -> its download
+	logs   map[int64]*logSave  // job ID -> its log's
+}
 
-func newDownloads() *downloads { return &downloads{active: map[int64]*download{}} }
+func newDownloads() *downloads {
+	return &downloads{active: map[int64]*download{}, logs: map[int64]*logSave{}}
+}
+
+// names are what is being downloaded, sorted.
+func (ds *downloads) names() []string {
+	var names []string
+	for _, d := range ds.active {
+		names = append(names, d.artifact.Name)
+	}
+	for _, s := range ds.logs {
+		names = append(names, s.job.Name+"'s log")
+	}
+	slices.Sort(names)
+	return names
+}
 
 // stop cancels the downloads that still run, and removes their files.
 func (ds *downloads) stop() {
 	for _, d := range ds.active {
 		d.cancel()
+	}
+	for _, s := range ds.logs {
+		s.cancel()
 	}
 }
 
@@ -298,9 +319,9 @@ func (v *runsView) expiredText(a github.Artifact) string {
 	return a.Name + " expired on " + a.ExpiresAt.In(v.loc).Format("Jan 2")
 }
 
-// askToQuit quits, unless artifacts are being downloaded: it asks first.
+// askToQuit quits, unless artifacts or logs are being downloaded: it asks first.
 func (v *runsView) askToQuit() tea.Cmd {
-	if len(v.downloads.active) == 0 {
+	if len(v.downloads.names()) == 0 {
 		return tea.Quit
 	}
 	v.quitAsked = true
@@ -308,16 +329,12 @@ func (v *runsView) askToQuit() tea.Cmd {
 }
 
 // quitQuestionShows reports whether q asked its question, and the downloads it is about still run.
-func (v *runsView) quitQuestionShows() bool { return v.quitAsked && len(v.downloads.active) > 0 }
+func (v *runsView) quitQuestionShows() bool { return v.quitAsked && len(v.downloads.names()) > 0 }
 
 func (v *runsView) quitQuestion() string {
-	var names []string
-	for _, d := range v.downloads.active {
-		names = append(names, d.artifact.Name)
-	}
+	names := v.downloads.names()
 	if len(names) == 1 {
 		return names[0] + " is still downloading: q again to quit and drop it"
 	}
-	slices.Sort(names)
 	return strings.Join(names, ", ") + " are still downloading: q again to quit and drop them"
 }

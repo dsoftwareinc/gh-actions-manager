@@ -378,6 +378,9 @@ func (v *runsView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case downloadDoneMsg:
 		v.downloadDone(msg)
 		return v, nil
+	case logSavedMsg:
+		v.logSaved(msg)
+		return v, nil
 	case deploymentsMsg:
 		v.deploymentsLoaded(msg)
 		return v, nil
@@ -1027,6 +1030,8 @@ func (v *runsView) handleJobsKey(key string) tea.Cmd {
 			return nil
 		}
 		v.setExpanded(!v.expanded[j.ID])
+	case "s":
+		return v.saveLog()
 	case "enter":
 		v.setFocus(paneLog)
 		v.scrollToSelectedStep()
@@ -1112,6 +1117,8 @@ func (v *runsView) handleLogKey(key string) tea.Cmd {
 		v.jumpTo(v.text().matches, 1, "match")
 	case "N":
 		v.jumpTo(v.text().matches, -1, "match")
+	case "s":
+		return v.saveLog()
 	case "/":
 		return v.startSearch()
 	}
